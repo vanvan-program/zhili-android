@@ -6,12 +6,12 @@ import java.io.IOException;
 import java.time.*;
 import java.util.*;
 
-final class ArrangementAudit {
+public final class ArrangementAudit {
     private static void check(boolean ok,String why){if(!ok)throw new AssertionError(why);}
     private static String batch(JSONObject... rows)throws JSONException{
         return new JSONObject().put("reply","请核对").put("items",new JSONArray(Arrays.asList(rows))).toString();
     }
-    static void run()throws Exception{
+    public static void run()throws Exception{
         ZoneId zone=ZoneId.systemDefault();
         ZonedDateTime sent=LocalDate.of(2026,12,2).atTime(23,59).atZone(zone);
         long epoch=sent.toInstant().toEpochMilli();
@@ -25,6 +25,13 @@ final class ArrangementAudit {
         Ledger.Item old=new Ledger.Item();
         old.id=6;old.version=3;old.source=9;old.title="旧记录";old.kind="task";old.category="工作";
         old.detail="原有备注";old.due=1800000000000L;old.metadata="{\"tags\":[\"保留\"]}";
+        Ledger.Item habit=new Ledger.Item();
+        habit.id=12;habit.title="阅读";habit.kind="habit";habit.category="习惯";
+        habit.metadata=new JSONObject().put("logs",new JSONArray().put("2026-01-03")).toString();
+        JSONObject carry=new JSONObject().put("id",12).put("priorDays",15).put("priorThrough",LocalDate.now().minusDays(1).toString());
+        Ledger.Item carried=ArrangementReply.decode(batch(carry),Collections.singletonMap(12L,habit),15).result().items().get(0);
+        JSONObject savedHabit=Organizer.object(carried.metadata);
+        check(savedHabit.getInt("streakBase")==15 && savedHabit.getJSONArray("logs").length()==1,"habit baseline with original check-ins");
         Map<Long,Ledger.Item> catalog=Collections.singletonMap(old.id,old);
         JSONObject patch=new JSONObject().put("id",6).put("done",true);
         Mind.Result edited=ArrangementReply.decode(batch(patch),catalog,15).result();

@@ -431,7 +431,7 @@
 .day-heading { display:grid; align-content:center; justify-items:center; padding:2px 0; min-height:44px; border:0; border-radius:8px; background:transparent; color:var(--text-primary); }
 .day-heading b { font-size:13px; font-weight:600; }
 .day-heading small { font-size:11px; margin-top:2px; color:var(--text-secondary); }
-.day-heading.current-day,.week-column.current-day { background:var(--accent-soft); color:var(--ac-ink); }
+.day-heading.current-day { background:var(--accent-soft); color:var(--ac-ink); }
 .all-day-strip { padding-bottom:5px; margin-bottom:3px; border-bottom:1px solid var(--border-subtle); }
 .all-day-strip .week-course { position:relative; width:100%; min-height:42px; }
 .all-day-strip .week-course + .week-course { margin-top:3px; }
@@ -531,3 +531,12 @@
 .settings-item .toggle.on { background:var(--success); }
 .section-head .section-title { color:var(--text-primary); }
 .view:not(.chat-view) { overflow-x:hidden; }
+
+.date-heading { font:inherit; letter-spacing:inherit; line-height:inherit; color:inherit; padding:0; min-height:40px; }
+.setting-directory { margin-top:16px; }
+#settingsBack { min-height:44px; margin-bottom:6px; }
+.chip-edit { flex-shrink:0; }
+#bottomNav { touch-action:pan-y; }
+#todayHabitGrid { -webkit-user-select:none; user-select:none; }
+
+.view { scroll-padding-bottom:88px; }

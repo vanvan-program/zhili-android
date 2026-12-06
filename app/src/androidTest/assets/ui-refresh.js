@@ -2,17 +2,19 @@
 function check(value,label){if(!value)throw Error(label);}
 function click(selector){const target=$(selector);check(target&&!target.hidden,selector);target.click();}
 const record=title=>S.items.find(i=>i.title===title);
-check(S.version==='1.2.17'&&S.build===30,'installed version');
+check(S.version==='1.2.18'&&S.build===31,'installed version');
 check(record('核对实验报告')&&record('归还参考书')&&S.options.homeCourse,'old data and preference');
 check(S.messages.some(m=>m.body.includes('带学生证'))&&S.drafts.length,'old conversation and pending card');
 nav('today');
 check($('#todayFocus').textContent.includes('件待办'),'focus summary');
 check($('#overdueContainer').textContent.includes('归还参考书'),'overdue task');
-const task=record('核对实验报告');
+const sampleTitle='整理今日实验数据';
+api('edit',{item:{...record(sampleTitle),title:sampleTitle,kind:'task',category:'学习',planDate:todayKey(),done:false}});refresh();
+const task=record(sampleTitle);
 click('.today-row [data-a=toggle][data-id="'+task.id+'"]');
 click('[data-a=completed]');
-check($('.today-row.done .todo-title').textContent===task.title,'completed fold');
-click('.today-row.done [data-a=toggle]');
+check($('.today-row.done .todo-title[data-id="'+task.id+'"]').textContent===task.title,'completed fold');
+click('.today-row.done [data-a=toggle][data-id="'+task.id+'"]');
 click('#todayPending button');
 check(sheet.open&&sheet.querySelector('[name=choice]'),'pending confirmation');
 goBack();

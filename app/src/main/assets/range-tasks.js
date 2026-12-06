@@ -1,6 +1,6 @@
 'use strict';
 
-let taskRangeMode='week', customTaskRange=null;
+let taskRangeMode='week', customTaskRange=null,taskRangeOffset=0;
 const rangeTaskPage=40;
 let rangeTaskLimit=rangeTaskPage;
 
@@ -8,10 +8,10 @@ function taskRangeDates(today=day()){
   if(taskRangeMode==='custom')return customTaskRange;
   const start=new Date(today),end=new Date(today);
   if(taskRangeMode==='month'){
-    start.setDate(1);
-    end.setMonth(end.getMonth()+1,0);
+    start.setDate(1);start.setMonth(start.getMonth()+taskRangeOffset);
+    end.setTime(start.getTime());end.setMonth(end.getMonth()+1,0);
   }else{
-    start.setDate(start.getDate()-(start.getDay()+6)%7);
+    start.setDate(start.getDate()-(start.getDay()+6)%7+7*taskRangeOffset);
     end.setTime(start.getTime());
     end.setDate(end.getDate()+6);
   }
@@ -25,7 +25,7 @@ function newRangeTaskDate(){
 
 function chooseTaskRange(mode){
   if(mode!=='custom'){
-    taskRangeMode=mode;
+    taskRangeMode=mode;taskRangeOffset=0;
     rangeTaskLimit=rangeTaskPage;
     renderRangeTasks();
     return;
@@ -65,6 +65,11 @@ function renderRangeTasks(){
   function shortDate(date){
     const year=date.getFullYear()===today.getFullYear()?'':date.getFullYear()+'/';
     return year+(date.getMonth()+1)+'/'+date.getDate();
+  }
+  const relative=taskRangeOffset===-1?'上':taskRangeOffset===1?'下':null;
+  for(const [mode,unit] of [['week','周'],['month','月']]){
+    const chip=$('[data-a=taskRange][data-id='+mode+']');
+    chip.textContent=taskRangeMode===mode&&taskRangeOffset?(relative?relative+unit:'所选'+unit):'本'+unit;
   }
   $('#taskDates').dataset.today=todayDate;
   $('#taskDates').textContent=start===end?shortDate(from):shortDate(from)+' – '+shortDate(through);

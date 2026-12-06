@@ -70,7 +70,7 @@ public class Home extends Activity {
                 case "course":case "schedule":
                     js("closeSheet();openAgenda("+JSONObject.quote(i.getStringExtra("date")==null?"":i.getStringExtra("date"))+","+JSONObject.quote(i.getStringExtra("scheduleId")==null?"":i.getStringExtra("scheduleId"))+")");break;
                 case "archive":js("closeSheet();nav('archive')");break;
-                case "today":js("closeSheet();nav('today')");break;
+                case "today":js("closeSheet();boardDateKey='';nav('today')");break;
             }
             return;
         }
@@ -228,6 +228,7 @@ public class Home extends Activity {
             case "edit":o.edit(p.getJSONObject("item"),p.optLong("draft"));break;
             case "accept":o.accept(p.getJSONArray("ids"),p.optString("category"));break;
             case "dismiss":o.sql().delete("draft","id=?",new String[]{""+id});break;
+            case "removeUnusedCategory":o.removeUnusedCategory(p.getString("name"));break;
             case "category":o.category(p.optString("old"),p.getString("name").trim(),p.getString("color"),p.getInt("position"));break;
             case "reviewOptions":o.options(p.getJSONObject("options"));Bells.scheduleReview(this);break;
             case "toggle":o.toggle(id);break;

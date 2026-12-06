@@ -11,7 +11,7 @@ function extras(i,kind){
  const end=field('结束时间',input('endAt',i.endAt||'','datetime-local','step="any"'));
  const clock=field('每日提醒时刻',input('clock',i.clock||'','time'));
  if(kind==='course')return group(field('星期',select('weekday',{'1':'周一','2':'周二','3':'周三','4':'周四','5':'周五','6':'周六','7':'周日'},i.weekday||1)),field('周次规则',select('parity',{all:'每周',odd:'单周',even:'双周'},i.parity||'all')))+group(field('开始节次',input('period',i.period||1,'number','min="1" max="24" required')),field('结束节次',input('periodEnd',i.periodEnd||i.period||1,'number','min="1" max="24" required')))+group(field('起始周',input('firstWeek',i.firstWeek||1,'number','min="1" max="53" required')),field('结束周',input('lastWeek',i.lastWeek||16,'number','min="1" max="53" required')))+group(field('上课时刻',input('clock',i.clock||'','time')),field('提前提醒（分钟）',input('advance',i.advance||0,'number','min="0" max="1440"')))+field('任课教师',input('teacher',i.teacher||''));
- if(kind==='habit')return field('频率',select('frequency',{daily:'每天',weekdays:'工作日'},i.frequency||'daily'))+clock;
+ if(kind==='habit')return field('频率',select('frequency',{daily:'每天',weekdays:'工作日'},i.frequency||'daily'))+clock+field('截至昨日已连续坚持（天）',input('priorDays',streak(i,day(-1),false),'number','min="0" max="36500" step="1" required'));
  const reminder=field('系统提醒时间',input('due',i.due?local(i.due):'','datetime-local'));
  const date=input('planDate',i.startAt||i.endAt?'':i.planDate||'','date');
  const deadline=(i.startAt&&i.endAt?at:'')+field('截止时间',input('endAt',i.endAt||i.startAt||'','datetime-local','step="any"'))+field('仅指定截止日期',date);
@@ -28,6 +28,9 @@ function editor(i,draft=0){
  item.tags=[...new Set(f.get('tags').split(/[\s,，#]+/).filter(Boolean))];
  for(const k of ['startAt','endAt','planDate','priority','frequency','teacher','parity','clock']){if(f.has(k))item[k]=f.get(k);else delete item[k]}
  for(const k of ['weekday','period','periodEnd','firstWeek','lastWeek','advance']){if(f.has(k))item[k]=Number(f.get(k));else delete item[k]}
+ if(f.has('priorDays')&&Number(f.get('priorDays'))!==streak(i,day(-1),false)){
+   item.streakBase=Number(f.get('priorDays'));item.streakThrough=ymd(day(-1));
+ }
  if(item.startAt&&item.endAt&&Date.parse(item.startAt)>Date.parse(item.endAt))throw Error('结束时间须晚于开始时间');
  if(item.endAt||item.startAt)delete item.planDate;
  if(item.periodEnd<item.period||item.lastWeek<item.firstWeek)throw Error('结束节次或结束周不能早于起始值');
@@ -61,7 +64,7 @@ function detail(id){
  const sourceName=original?'来自 AI 对话 · '+stamp(original.at):'手动创建';
  const footer=(record.source?btn("💬 查看原对话","source",record.source,"source-pill"):"");
  const timing=itemTimes(record).map(([label,value])=>`<div class="form-group"><span class="form-label">${esc(label)}</span>${esc(value)}</div>`).join('');
- modal("编辑记录（支持 Markdown）",form+checks+timing+`<div class="detail-tools"><span>来源锚点：${esc(sourceName)}</span><details><summary>更多操作</summary>${extra}${record.kind==="event"&&moment(record)?btn("添加到系统日历","calendar",record.id) :""}<div class="detail"></div></details></div>`,saveButton("保存修改"),f=>{
+ modal("编辑记录（支持 Markdown）",form+checks+timing+(record.kind==='habit'?btn('编辑频率与坚持天数','edit',record.id,'secondary'):'')+`<div class="detail-tools"><span>来源锚点：${esc(sourceName)}</span><details><summary>更多操作</summary>${extra}${record.kind==="event"&&moment(record)?btn("添加到系统日历","calendar",record.id) :""}<div class="detail"></div></details></div>`,saveButton("保存修改"),f=>{
  const item={...record,title:f.get("title").trim(),category:f.get("category"),detail:f.get("detail")};
  if(record.checks)item.checks=record.checks.map((c,n)=>({...c,done:f.has("check-"+n)}));
  mutate("edit",{item},"已保存修改");closeSheet();
@@ -242,11 +245,19 @@ function formAction(a,id){
  case 'semester':if(S.nativeTimetable){api('openTimetable',{route:'semester'});break}modal('学期开始日期',field('开学第一周的日期',input('semester',S.options.semester,'date','required')),saveButton('保存'),f=>{prefs({semester:f.get('semester')},'已更新课程安排');closeSheet()});break;
  case 'theme':modal('界面主题',field('外观',select('theme',{system:'跟随系统',light:'浅色',dark:'深色'},S.options.theme||'system')),saveButton('应用'),f=>{prefs({theme:f.get('theme')});closeSheet()});break;
  case 'categories':modal('分类管理',categories().map(c=>setting(c,'','editCategory',c)).join(''),btn('新增分类','editCategory','','primary'));break;
+ case 'removeCategory':modal('删除空分类','<p>删除分类「'+esc(id)+'」？</p>',btn('取消','editCategory',id,'secondary')+saveButton('删除分类'),()=>{
+   api('removeUnusedCategory',{name:id});
+   if(cat===id)cat='';
+   const hidden=(S.options.hiddenArchiveChips||[]).filter(name=>name!==id);
+   prefs({hiddenArchiveChips:hidden});action('categories');
+ });break;
  case 'editCategory':{
  id=id||'';
  const current=S.categoryDefs.find(c=>c.name===id),pos=Math.max(0,categories().indexOf(id));
  const content=field('分类名称',input('name',id,'text','maxlength="32" required'))+field('配色',select('color',{blue:'蓝色',indigo:'靛青',green:'青绿',violet:'紫色',amber:'琥珀',rose:'玫瑰'},current?.color||'blue'))+field('排列位置',input('position',id?pos+1:S.categoryDefs.length+1,'number',`min="1" max="${categories().length+1}" required`));
- modal(id?'编辑分类':'新建自定义分类',id?content:field('分类名称',input('name','','text','maxlength="32" required placeholder="例如：毕业设计、旅行计划、副业"')),saveButton(id?'保存分类':'创建分类'),f=>{const name=f.get('name').trim();mutate('category',{old:id,name,color:f.get('color')||'blue',position:f.has('position')?Number(f.get('position'))-1:S.categoryDefs.length},'已保存分类');if(cat===id)cat=name;closeSheet()});break;
+ modal(id?'编辑分类':'新建自定义分类',id?content:field('分类名称',input('name','','text','maxlength="32" required placeholder="例如：毕业设计、旅行计划、副业"')),(current&&!S.items.some(i=>i.category===id)?btn('删除空分类','removeCategory',id,'danger'):'')+saveButton(id?'保存分类':'创建分类'),f=>{const name=f.get('name').trim();mutate('category',{old:id,name,color:f.get('color')||'blue',position:f.has('position')?Number(f.get('position'))-1:S.categoryDefs.length},'已保存分类');if(cat===id)cat=name;
+ if(id&&id!==name&&(S.options.hiddenArchiveChips||[]).includes(id))prefs({hiddenArchiveChips:S.options.hiddenArchiveChips.map(c=>c===id?name:c)});
+ closeSheet();draw()});break;
  }
  case 'persona':{
  const presets={'高效秘书':'简洁、具体地提取行动和细节。','温暖陪伴':'用温柔和有耐心的语气回应。','严厉督促':'直接指出尚待落实的行动，语气坚定。','自定义':'使用我的自定义风格。'};

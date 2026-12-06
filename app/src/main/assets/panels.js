@@ -5,16 +5,38 @@ function setting(title,sub,action,id='',on=null,value='配置 ›',formatted=fal
  const description=formatted?documentRenderer.renderInline(sub):esc(sub);
  const names={homeCourse:'book',navSchedule:'cal',habits:'flame',modelSchedule:'cal',text:'cpu',vision:'eye',md:'down',csv:'down',guide:'info',release:'note',course:'cal'};
  const symbols={scheduleTools:'tool',calendarItems:'cal',chatSchedule:'cal',reviewMode:'layers',persona:'user',reviewOptions:'clock',permission:'bell',exact:'clock',reviewPanel:'review',theme:'moon',widget:'phone',backupAll:'down',restoreAll:'up',export:'down',categories:'tag',updates:'down',manual:'edit',editCategory:'tag'};
- const tile=icon(names[id]||symbols[action]||'chr');
+ const groupIcons={agenda:'cal',models:'cpu',reminders:'bell',appearance:'moon',data:'archive',about:'info'};
+ const tile=icon((action==='settingsSection'?groupIcons[id]:names[id])||symbols[action]||'chr');
  const control=switchOn?`<span class="toggle ${on?'on':''}"></span>`:`<span class="settings-val">${esc(value)}</span>`;
  return `<button type="button" class="settings-item clickable bare" data-a="${action}" data-id="${esc(id)}" ${switchOn?`role="switch" aria-checked="${on}"`:''}><span class="setting-tile">${tile}</span><span class="setting-copy"><b>${esc(title)}</b><span class="settings-sub">${description}</span></span>${control}</button>`;
 }
+const settingsGroups=[
+ ['agenda','首页与日程','课程、习惯与周末显示'],
+ ['models','AI 模型','文本模型、图片识别与日程共享'],
+ ['reminders','人设与提醒','对话风格、晚间复盘与系统权限'],
+ ['appearance','外观与桌面小组件','主题与桌面组件'],
+ ['data','数据备份与导出','换机备份、导出与分类管理'],
+ ['about','关于与版本更新','版本、更新与使用说明']
+];
+let settingsSection='', settingsScroll=0;
+function openSettingsSection(id){
+ const previous=settingsSection,view=$('#view-settings');
+ if(id&&!settingsGroups.some(g=>g[0]===id))return;
+ if(!previous)settingsScroll=view.scrollTop;
+ settingsSection=id;draw();
+ view.scrollTop=id?0:settingsScroll;
+ const button=id?$('#settingsBack'):view.querySelector('[data-a=settingsSection][data-id="'+previous+'"]');
+ button?.focus({preventScroll:true});
+}
 function settings(){
  const o=S.options;
- const group=(title,rows)=>`<div class="settings-group-title">${title}</div><div class="settings-card">${rows.join('')}</div>`;
+ const selected=settingsGroups.find(g=>g[0]===settingsSection);
+ $('#settingsTitle').textContent=selected?.[1]||'设置';
+ const group=(title,rows)=>title===selected?.[1]?'<div class="settings-card">'+rows.join('')+'</div>':'';
  const warning=S.exact===false?`<div class="warn-banner">${icon('alert')}<div class="tx"><b>准时提醒未授权</b>事项提醒可能延迟</div>${btn('去授权','exact')}</div>`:'';
  const profile=warning+`<div class="quick-cards"><button class="q-card" data-a="profile" data-id="text">${icon('cpu')}<small>AI 模型</small><b>${esc(S.text.configured?S.text.model:'本机速记')}</b><i>${S.text.active?'已启用':S.text.configured?'模型已停用':'未接入模型'}</i></button><button class="q-card" data-a="reviewOptions">${icon('review')}<small>晚间复盘</small><b>${o.review?'每天 '+esc(o.reviewTime||'21:30'):'未开启'}</b><i>${o.quiet?'免打扰 '+esc(o.quietStart||'23:00')+'–'+esc(o.quietEnd||'07:30'):'设置复盘提醒'}</i></button></div>`;
- return profile+group('首页与日程',[
+ if(!selected)return profile+'<div class="settings-card setting-directory">'+settingsGroups.map(([key,title,description])=>setting(title,description,'settingsSection',key,null,'›')).join('')+'</div>';
+ return '<button id="settingsBack" class="link section-action" data-a="settingsSection" data-id="">‹ 返回设置</button>'+group('首页与日程',[
    setting('首页显示今日课程','在「今日看板」中展示当天课程卡片与周次','switch','homeCourse',!!o.homeCourse),
    setting('导航栏显示「日程」','在底部查看课程、日程和待办截止时间','switch','navSchedule',o.navSchedule!==false),
    '<div class="settings-item theme-row"><span class="setting-tile">'+icon('cal')+'</span><span class="setting-copy"><b>周行程的周末</b><span class="settings-sub">自适应时，周六或周日有安排就同时显示两天</span></span><div class="theme-options" role="group" aria-label="周末显示方式">'+[['show','显示'],['hide','隐藏'],['auto','自适应']].map(([value,label])=>'<button type="button" data-a="weekendDisplay" data-id="'+value+'" aria-pressed="'+((o.weekendDisplay||'show')===value)+'">'+label+'</button>').join('')+'</div></div>',
@@ -192,7 +214,7 @@ function widgetGallery(){
    }else{
      const heat=weekdays.map((d,n)=>{const key=ymd(day(n-(day().getDay()+6)%7)),nDone=habits.filter(i=>(i.logs||[]).includes(key)).length;
        return `<div class="heat-cell ${nDone?'logged':''}" aria-label="${d} ${nDone} 次打卡">${d.slice(-1)}</div>`}).join('');
-     body=card(title('🔥 本周习惯打卡热力','最长连续 '+Math.max(0,...habits.map(streak))+' 天')+`<div class="w-muted">今日已完成 ${progress} 项习惯</div><div class="heat-bar">${heat}</div>`);
+     body=card(title('🔥 本周习惯打卡热力','最长连续 '+Math.max(0,...habits.map(i=>streak(i)))+' 天')+`<div class="w-muted">今日已完成 ${progress} 项习惯</div><div class="heat-bar">${heat}</div>`);
    }
  }else if(!widgetVariant){
    const board=(S.options.homeCourse||S.options.navSchedule!==false)?readOverview(day(),1):null;

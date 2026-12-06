@@ -111,6 +111,20 @@ final class Organizer {
             sql.execSQL("INSERT INTO category VALUES(?,?,?)",new Object[]{name,color,position});sql.setTransactionSuccessful();
         }finally{sql.endTransaction();}
     }
+    void removeUnusedCategory(String name)throws JSONException{
+        SQLiteDatabase sql=sql();sql.beginTransaction();
+        try{
+            if(rows("SELECT 1 FROM item WHERE category=? LIMIT 1",name).length()>0)
+                throw new IllegalArgumentException("此分类下已有记录，可在归档分类栏取消显示");
+            JSONArray drafts=rows("SELECT payload FROM draft");
+            for(int j=0;j<drafts.length();j++)
+                if(name.equals(object(drafts.getJSONObject(j).getString("payload")).optString("category")))
+                    throw new IllegalArgumentException("此分类仍有待确认的整理卡");
+            sql.delete("category_alias","alias=? OR name=?",new String[]{name,name});
+            sql.delete("category","name=?",new String[]{name});
+            sql.setTransactionSuccessful();
+        }finally{sql.endTransaction();}
+    }
     void propose(long reply,long source,Ledger.Item i)throws JSONException{
         sql().execSQL("INSERT INTO draft(reply,source,payload) VALUES(?,?,?)",new Object[]{reply,source,json(i).toString()});
     }

@@ -2,11 +2,11 @@ const expect=(value,label)=>{if(!value)throw Error(label)};
 const host=$('#weekBoard'), headings=()=>host.querySelectorAll('.day-heading'), cards=()=>host.querySelectorAll('.week-course');
 const columns=n=>expect(headings().length===n&&host.querySelectorAll('.week-column').length===n,'显示 '+n+' 天');
 function mode(key){
- nav('settings');const el=$('[data-a=weekendDisplay][data-id='+key+']');el.click();
+ nav('settings');openSettingsSection('agenda');const el=$('[data-a=weekendDisplay][data-id='+key+']');el.click();
  expect(api('state').options.weekendDisplay===key,'保存周末选项 '+key);
  nav('course');action('mode','week');
 }
-expect(S.build===30&&S.version==='1.2.17'&&S.items.some(i=>i.title==='核对实验报告')&&S.items.some(i=>i.title==='归还参考书')&&S.options.homeCourse,'旧版事项和设置');
+expect(S.build===31&&S.version==='1.2.18'&&S.items.some(i=>i.title==='核对实验报告')&&S.items.some(i=>i.title==='归还参考书')&&S.options.homeCourse,'旧版事项和设置');
 for(const item of S.items.filter(i=>i.title.startsWith('周行程验收·')))api('remove',{id:item.id});
 refresh();mode('show');openAgenda(todayKey(),'');action('mode','week');columns(7);
 const monday=day(-(day().getDay()+6)%7), board=readOverview(monday,7,'',{days:7});

@@ -31,7 +31,7 @@ const habitDone=i=>(i.logs||[]).includes(todayKey());
 const categories=()=>Array.from(new Set([...(S.categoryDefs||[]).map(c=>c.name),...S.items.map(i=>i.category)]));
 const weekOf=(d,semester=S.options.semester)=>{const m=new Date(semester+'T00:00');const utc=x=>Date.UTC(x.getFullYear(),x.getMonth(),x.getDate());return Math.floor((utc(d)-utc(m)+((m.getDay()+6)%7)*86400000)/604800000)+1};
 function courseOn(i,d){const w=weekOf(d);return i.kind==='course'&&!i.done&&Number(i.weekday||1)===(d.getDay()||7)&&w>=Number(i.firstWeek||1)&&w<=Number(i.lastWeek||16)&&(i.parity==='odd'?w%2===1:i.parity==='even'?w%2===0:true)}
-let S={items:[],messages:[],drafts:[],options:{}},tab='today',terms='',cat='',tag='',type='',calendarMode='week',weekOffset=0,dayOffset=0,chatLimit=50,lastTheme,noticeTimer,submitSheet=null,replyTarget=0;
+let S={items:[],messages:[],drafts:[],options:{}},tab='today',terms='',cat='',tag='',type='',calendarMode='week',weekOffset=0,boardDateKey='',chatLimit=50,lastTheme,noticeTimer,submitSheet=null,replyTarget=0;
 const nativeLessons=new Map();
 const byId=id=>nativeLessons.get(id)||S.items.find(i=>i.id===Number(id));
 function api(op,p={}){const result=JSON.parse(Device.call(op,JSON.stringify(p)));if(result.error)throw Error(result.error);return result.value}
@@ -119,6 +119,7 @@ function refresh(){try{
 }catch(e){notify(e.message)}}
 function mutate(op,p,message){api(op,p);refresh();if(message)notify(message)}
 function nav(t){
+ if(t!=='settings'||tab!=='settings')settingsSection='';
  const previous=tab;
  if(t!=='course')agendaSchedule='';
  tab=t;
@@ -155,7 +156,7 @@ sheet.addEventListener('close',()=>{
    if(secret)secret.value='';
  }
 });
-function goBack(){if(closeChoice())return true;if(sheet.open){closeSheet();return true}if(tab!=='today'){nav('today');return true}return false}
+function goBack(){if(closeChoice())return true;if(sheet.open){closeSheet();return true}if(tab==='settings'&&settingsSection){openSettingsSection('');return true}if(tab==='today'&&boardDateKey){selectBoardDate(day());return true}if(tab!=='today'){nav('today');return true}return false}
 function openTarget(id,chat){if(chat)currentChat();refresh();if(chat){replyTarget=id;nav('chat');$('#input').focus()}else if(byId(id))detail(id)}
 function source(mid){
  closeSheet();
@@ -192,7 +193,13 @@ function batchPanel(all=false){
 function action(act,id=''){
  switch(act){
  case 'close':closeSheet();break;
- case 'nav':nav(id);break;
+ case 'nav':navigateTab(id);break;
+ case 'settingsSection':openSettingsSection(id);break;
+ case 'pickBoardDate':pickBoardDate();break;
+ case 'boardToday':closeSheet();selectBoardDate(day());break;
+ case 'boardAgenda':openAgenda(ymd(boardDate()),'');break;
+ case 'newBoardTask':editor({kind:'task',title:'',category:'生活',planDate:ymd(boardDate())});break;
+ case 'archiveChips':editArchiveChips();break;
  case 'completed':showCompleted=!showCompleted;renderToday();break;
  case 'todayMore':modal('今日',setting('桌面小组件','','widget')+setting('切换深浅色','','quickTheme'),btn('关闭','close','','secondary'));break;
  case 'archiveNew':modal('新建',setting('手动新建记录','','manual')+setting('新建分类','','editCategory'),btn('取消','close','','secondary'));break;

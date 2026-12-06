@@ -30,7 +30,7 @@ function weekJournal(dates){
  const days=dates.map(()=>[]);
  const first=dates[0].getTime(),limit=nextMidnight(dates[6]);
  for(const item of S.items){
-   if(item.kind==='course')continue;
+   if(item.kind==='course'||item.kind==='habit')continue;
    const span=agendaSpan(item);
    if(!overlaps(span,first,limit))continue;
    for(let d=0;d<7;d++){
@@ -69,15 +69,14 @@ function weekAxis(bands,entries){
      else spans.push([start,end]);
    }
    if(!spans.length){
-     const track={...band,top:height,times:''};
+     const track={...band,top:height};
      height+=band.units;
      return track;
    }
    return spans.map(([start,end],n)=>{
      const units=Math.max(.82,band.units/spans.length);
-     const times=weekClock(start)+(weekClock(start)===weekClock(end)?'':'\n'+weekClock(end));
      const track={...band,start:n?(spans[n-1][1]+start)/2:band.start,
-       end:n+1<spans.length?(end+spans[n+1][0])/2:band.end,top:height,units,times};
+       end:n+1<spans.length?(end+spans[n+1][0])/2:band.end,top:height,units};
      height+=units;
      return track;
    });
@@ -144,7 +143,7 @@ function weekCard(cards,date){
  button.dataset.id=more?JSON.stringify({ids:cards.map(c=>c.row.item.id),date:ymd(date)}):item.id;
  button.dataset.date=ymd(date);
  const time=weekText(row,range);
- const secondary=more?'共 '+cards.length+' 项':row.course?(item.location||time):range?weekClock(range[0]):time;
+ const secondary=more?'共 '+cards.length+' 项':row.course?(item.separateTime?time:item.location||time):range?weekClock(range[0]):time;
  button.innerHTML='<b>'+esc(item.title)+'</b><small>'+esc(secondary)+'</small>';
  button.setAttribute('aria-label',weekdays[(date.getDay()+6)%7]+' '+time+' '+item.title+(more?'，共 '+cards.length+' 项':'')+(item.done?'，已完成':''));
  return button;
@@ -203,13 +202,13 @@ function renderWeekGrid(host,dates,board,buckets,mode){
    tick.className='axis-tick';
    tick.style.flexGrow=band.units;
    if(band.number)tick.innerHTML='<b>'+esc(band.label||band.number)+'</b><small>'+weekClock(band.start)+'<br>'+weekClock(band.end)+'</small>';
-   else if(band.hour||band.times)tick.innerHTML='<small>'+esc(band.hour?weekClock(band.start):band.times)+'</small>';
+   else if(band.hour)tick.innerHTML='<small>'+weekClock(band.start)+'</small>';
    ruler.append(tick);
  }
  body.append(ruler);
  content.forEach((c,d)=>{
    const column=document.createElement('div');
-   column.className='week-column'+(ymd(dates[d])===today?' current-day':'');
+   column.className='week-column';
    column.setAttribute('role','group');column.setAttribute('aria-label',weekdays[d]+' '+ymd(dates[d]));
    for(const group of c.groups){
      const b=weekCard(group.cards,dates[d]);

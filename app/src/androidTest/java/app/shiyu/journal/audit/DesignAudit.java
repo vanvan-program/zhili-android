@@ -2,6 +2,7 @@ package app.shiyu.journal.audit;
 
 import android.app.Activity;
 import app.shiyu.journal.WidgetAudit;
+import app.shiyu.journal.ArrangementAudit;
 import app.van.timetable.widget.WidgetSettingsActivity;
 import app.shiyu.journal.TimetableAudit;
 import app.shiyu.journal.ScheduleChatAudit;
@@ -65,6 +66,18 @@ public class DesignAudit extends Instrumentation {
         int[] origin=new int[2];app.getLocationOnScreen(origin);
         String tap="input tap "+(origin[0]+center.getInt("x"))+" "+(origin[1]+center.getInt("y"));
         try(var out=new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(tap))){out.readAllBytes();}
+    }
+    private void gesture(String selector,int direction,boolean hold)throws Exception{
+        String target=JSONObject.quote(selector);
+        if(hold)js(app,"$(" + target + ").scrollIntoView({block:'center'})");
+        SystemClock.sleep(250);
+        JSONObject pos=new JSONObject(js(app,"const r=$("+target+").getBoundingClientRect();return JSON.stringify({x:(r.x+r.width/2)*devicePixelRatio,y:(r.y+r.height/2)*devicePixelRatio,delta:innerWidth*devicePixelRatio*.22})"));
+        int[] origin=new int[2];app.getLocationOnScreen(origin);
+        int x=origin[0]+pos.getInt("x"),y=origin[1]+pos.getInt("y"),delta=hold?0:direction*pos.getInt("delta");
+        String hit=js(app,"const el=$("+target+"),r=el.getBoundingClientRect(),point=document.elementFromPoint(r.x+r.width/2+"+delta+"/devicePixelRatio,r.y+r.height/2);return point&&el.contains(point)?'ok':point?.outerHTML.slice(0,160)");
+        if(!"ok".equals(hit)&&hold)throw new IOException("Long press obscured by "+hit);
+        String command="input swipe "+(x+delta)+" "+y+" "+(x-delta)+" "+y+" "+(hold?780:290);
+        try(var out=new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(command))){out.readAllBytes();}
     }
     private void show(WebView w){
         runOnMainSync(()->{reference.setVisibility(w==reference?View.VISIBLE:View.INVISIBLE);app.setVisibility(w==app?View.VISIBLE:View.INVISIBLE);});
@@ -154,7 +167,7 @@ public class DesignAudit extends Instrumentation {
         try {
             js(app,"nav('chat');api('calendarSharing',{schedule:false,calendar:false});refresh();document.querySelector('#chatSchedule').click()");
             ready(app,"sheet.open && !$('#shareSchedule').checked && $('#shareCalendar').disabled");
-            js(app,"$('#shareSchedule').click();$('#sheetForm button[type=submit]').click();nav('settings')");
+            js(app,"$('#shareSchedule').click();$('#sheetForm button[type=submit]').click();nav('settings');openSettingsSection('models')");
             ready(app,"document.querySelector('[data-id=modelSchedule]').getAttribute('aria-checked')==='true'");
             js(app,"nav('chat');$('#chatSchedule').click();$('#shareCalendar').click();$('#sheetForm button[type=submit]').click()");
             if(home.checkSelfPermission(android.Manifest.permission.READ_CALENDAR)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
@@ -164,7 +177,7 @@ public class DesignAudit extends Instrumentation {
                 onScreen(":id/permission_allow_button",true);
             }
             ready(app,"S.options.modelCalendar && S.calendarGranted && $('#chatSchedule').textContent.includes('手机日历')");
-            js(app,"nav('settings');document.querySelector('[data-id=modelSchedule]').click();nav('chat')");
+            js(app,"nav('settings');openSettingsSection('models');document.querySelector('[data-id=modelSchedule]').click();nav('chat')");
             ready(app,"!S.options.modelSchedule && !S.options.modelCalendar && $('#chatSchedule').textContent.includes('关闭')");
         }finally{prefs.edit().putString("options",options).commit();}
     }
@@ -229,6 +242,53 @@ public class DesignAudit extends Instrumentation {
             runOnMainSync(()->{app=findWeb(home.getWindow().getDecorView());frame=(FrameLayout)app.getParent();});
             ready(app,"typeof S!=='undefined'&&!!S.version");
             if(agenda!=null){
+                if(agenda.equals("arrangement-cards")){
+                    ArrangementAudit.run();
+                    result.putString("cards","arrangement parsing and habit baseline passed");finish(Activity.RESULT_OK,result);return;
+                }
+                if(agenda.equals("feedback-seed")){
+                    ready(app,"S.version==='1.2.17'");
+                    js(app,"""
+                        function save(title,fields){
+                          const existing=S.items.find(i=>i.title===title);
+                          api('edit',{item:{id:existing?.id,category:'学习',title,...fields}});refresh();
+                        }
+                        save('验收·升级保留',{kind:'note',detail:'旧版保存'});
+                        save('验收·每日阅读',{kind:'habit',frequency:'daily',clock:'23:59',logs:[ymd(day(-1))]});
+                        """);
+                    result.putString("seed","1.2.17 records and check-in saved");finish(Activity.RESULT_OK,result);return;
+                }
+                if(agenda.equals("feedback-persistence")){
+                    ready(app,"S.options.hiddenArchiveChips.includes('工作') && S.options.weekendDisplay==='auto' && S.items.some(i=>i.title==='验收·每日阅读' && i.streakBase===37)");
+                    result.putString("stored","habit baseline, weekend and archive preferences after restart");finish(Activity.RESULT_OK,result);return;
+                }
+                if(agenda.equals("feedback")){
+                    directory=new File(getTargetContext().getExternalFilesDir(null),"feedback-1.2.18");
+                    if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("capture directory");
+                    result.putString("checks",js(app,asset("feedback-audit.js")));
+                    gesture("#todayFocus",1,false);ready(app,"boardDateKey===ymd(day(1))");
+                    gesture("#todayFocus",-1,false);ready(app,"!boardDateKey");
+                    String habitSelector=js(app,"return '.habit-btn[data-id=' + JSON.stringify(String(window.auditHabitId)) + ']'");
+                    gesture(habitSelector,0,true);ready(app,"sheet.open && $('#sheetForm').elements.priorDays.value==='37'");
+                    js(app,"closeSheet();$('#view-today').scrollTop=0");
+                    shot(app,"today");
+                    gesture("#bottomNav",1,false);ready(app,"tab==='course'");
+                    js(app,"action('mode','week');action('agendaToday')");
+                    gesture("#weekBoard .week-head",1,false);ready(app,"weekOffset===1");
+                    gesture("#view-course .segmented",1,false);ready(app,"calendarMode==='day'");
+                    js(app,"selectedWeekday=6;renderCalendar()");
+                    gesture("#weekLabel",1,false);ready(app,"weekOffset===2&&selectedWeekday===0");
+                    gesture("#view-course .segmented",1,false);ready(app,"calendarMode==='tasks'");
+                    gesture("#taskDates",1,false);ready(app,"taskRangeOffset===1");
+                    js(app,"nav('settings')");
+                    shot(app,"settings");
+                    js(app,"openSettingsSection('agenda')");shot(app,"agenda-settings");
+                    getUiAutomation().performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK);
+                    ready(app,"tab==='settings'&&!settingsSection");
+                    js(app,"nav('archive');action('archiveChips')");shot(app,"archive-chips");
+                    result.putString("gestures","Android touch input: board days, bottom navigation, weeks, modes, day across week boundary, task ranges, habit long press and system back");
+                    finish(Activity.RESULT_OK,result);return;
+                }
                 if(agenda.equals("week-agenda-persistence")){
                     ready(app,"S.options.weekendDisplay==='auto'");
                     result.putString("options","auto after process restart");
@@ -243,7 +303,7 @@ public class DesignAudit extends Instrumentation {
                     js(app,"api('remove',{id:window.weekAuditItem});refresh()");
                     js(app,"openAgenda(todayKey(),'');action('mode','week');prefs({weekendDisplay:'show'})");
                     shot(app,"week");
-                    js(app,"nav('settings')");
+                    js(app,"nav('settings');openSettingsSection('agenda')");
                     ready(app,"tab==='settings' && $('#view-settings').classList.contains('active') && !!$('[data-a=weekendDisplay]')");
                     SystemClock.sleep(600);
                     shot(app,"settings");

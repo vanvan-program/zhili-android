@@ -124,7 +124,16 @@ final class ArrangementReply {
         JSONObject meta = Organizer.object(i.metadata);
         copy(j,meta,COMMON);
         if (i.kind.equals("course")) copy(j,meta,COURSE);
-        if (i.kind.equals("habit")) copy(j,meta,"clock","frequency","advance");
+        if (i.kind.equals("habit")) {
+            copy(j,meta,"clock","frequency","advance");
+            if (!j.isNull("priorDays")) {
+                String days=j.getString("priorDays");
+                if (!days.matches("[0-9]{1,5}") || Integer.parseInt(days)>36500) throw new JSONException("请核对习惯天数");
+                LocalDate through=LocalDate.parse(j.getString("priorThrough"));
+                if (!through.isBefore(LocalDate.now())) throw new JSONException("请核对补填天数的截止日期");
+                meta.put("streakBase",Integer.parseInt(days)).put("streakThrough",through.toString());
+            }
+        }
         if (i.kind.equals("checklist")) copy(j,meta,"checks");
         if (meta.opt("tags") instanceof String tag)
             meta.put("tags",tag.trim().isEmpty() ? new JSONArray() : new JSONArray().put(tag.trim()));

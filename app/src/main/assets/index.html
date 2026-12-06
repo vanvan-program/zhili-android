@@ -60,7 +60,7 @@
               <span></span>
               <span hidden id="todayWeekMeta"></span>
             </div>
-            <h1 class="page-title" id="todayDate"></h1>
+            <h1 class="page-title"><button type="button" class="date-heading bare" id="todayDate" data-a="pickBoardDate" aria-haspopup="dialog"></button></h1>
           </div>
           <div class="header-actions">
             <button type="button" class="icon-btn" data-a="reviewPanel" aria-label="今日复盘"><svg class="ic" aria-hidden="true"><use href="#i-review"></use></svg></button><button type="button" class="icon-btn" data-a="todayMore" aria-label="今日更多操作"><svg class="ic" aria-hidden="true"><use href="#i-more"></use></svg></button>
@@ -71,13 +71,13 @@
         <div id="todayPending"></div>
         <div class="section-head">
           <h2 class="section-title">待办与日程 <small class="section-count" id="todayTodoCount"></small></h2>
-          <button class="section-action" data-a="nav" data-id="chat">＋ 跟 AI 说</button>
+          <button class="section-action" data-a="newBoardTask">＋ 添加待办</button>
         </div>
         <div class="card-list"><div id="overdueContainer"></div><div id="todayTodoList"></div></div>
         <div hidden id="todayCourseSection">
           <div class="section-head">
-            <div class="section-title">今日课程 <span class="section-count" id="todayCourseCount">0</span></div>
-            <button class="section-action" data-a="nav" data-id="course">查看日程 ›</button>
+            <div class="section-title"><span id="boardCourseLabel">今日课程</span> <span class="section-count" id="todayCourseCount">0</span></div>
+            <button class="section-action" data-a="boardAgenda">查看日程 ›</button>
           </div>
           <div id="todayCoursesStrip" class="course-strip"></div>
         </div>
@@ -156,7 +156,7 @@
 
         <div hidden id="aiSearchAnswer" class="card"></div>
 
-        <div class="archive-filters"><button type="button" class="cat-chip filter-button" data-a="filters"><svg class="ic" aria-hidden="true"><use href="#i-filter"></use></svg>筛选</button><div class="chip-strip" id="categoryChips"></div></div>
+        <div class="archive-filters"><button type="button" class="cat-chip filter-button" data-a="filters"><svg class="ic" aria-hidden="true"><use href="#i-filter"></use></svg>筛选</button><div class="chip-strip" id="categoryChips"></div><button type="button" class="cat-chip chip-edit" data-a="archiveChips" aria-label="管理归档分类栏">编辑</button></div>
         <div id="results"></div>
         <button type="button" id="archiveMore" class="cat-chip" data-a="moreArchive" hidden>查看更多记录</button>
       </section>
@@ -189,7 +189,7 @@
       <section id="view-settings" class="view">
         <div class="page-header">
           <div>
-            <div class="page-subtitle record-count"></div><h1 class="page-title">设置</h1>
+            <div class="page-subtitle record-count"></div><h1 class="page-title" id="settingsTitle">设置</h1>
           </div>
         </div>
         <div id="settingsContainer"></div>
@@ -208,4 +208,4 @@
 <button type="button" class="sheet-handle" aria-label="关闭选项"></button><h2 id="choiceTitle" class="sheet-title"></h2>
 <div id="choiceBody"></div></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-<script src="vendor/markdown-it.min.js"></script><script src="app.js"></script><script src="views.js"></script><script src="week-agenda.js"></script><script src="forms.js"></script><script src="range-tasks.js"></script><script src="panels.js"></script><script src="documents.js"></script><script src="settings-controls.js"></script></body></html>
+<script src="vendor/markdown-it.min.js"></script><script src="app.js"></script><script src="views.js"></script><script src="week-agenda.js"></script><script src="forms.js"></script><script src="range-tasks.js"></script><script src="panels.js"></script><script src="feedback-navigation.js"></script><script src="documents.js"></script><script src="settings-controls.js"></script></body></html>
