@@ -419,9 +419,9 @@
 .seg-btn.active { color:var(--text-primary); background:var(--bg-card); }
 .week-nav-btn { min-height:44px; min-width:44px; }
 .week-scroll { padding:6px 5px 8px; background:var(--bg-card); border:1px solid var(--border); border-radius:16px; }
-.week-grid { --week-unit:56px; --week-gutter:3em; font-size:12px; font-variant-numeric:tabular-nums; }
+.week-grid { --week-unit:56px; --week-gutter:max(36px,calc(5ch + 8px)); font-size:12px; font-variant-numeric:tabular-nums; }
 @supports (height:100dvh) {
-  .week-grid { --week-unit:clamp(3.4em,calc((100dvh - 320px - var(--all-day-height,0px)) / var(--week-units)),6.3em); }
+  .week-grid { --week-unit:clamp(4em,calc((100dvh - 320px - var(--all-day-height,0px)) / var(--week-units)),6.3em); }
   .week-grid.with-all-day { --all-day-height:48px; }
 }
 .week-grid-row { display:grid; grid-template-columns:var(--week-gutter) repeat(var(--week-days),minmax(0,1fr)); column-gap:3px; }
@@ -436,10 +436,11 @@
 .all-day-strip .week-course { position:relative; width:100%; min-height:42px; }
 .all-day-strip .week-course + .week-course { margin-top:3px; }
 .week-body { position:relative; height:calc(var(--week-units) * var(--week-unit)); }
-.week-ruler { display:flex; flex-direction:column; min-height:0; }
-.axis-tick { display:flex; flex-direction:column; justify-content:center; flex-basis:0; min-height:0; line-height:1.18; }
-.axis-tick b { font-size:14px; font-weight:600; }
-.axis-tick small { font-size:10px; color:var(--text-secondary); white-space:pre-line; }
+.week-ruler { position:relative; min-height:0; }
+.axis-tick { position:absolute; inset-inline:0; display:flex; flex-direction:column; justify-content:center; align-items:center; white-space:nowrap; }
+.axis-tick b { max-width:100%; overflow:hidden; text-overflow:ellipsis; color:var(--text-primary); font-size:1.167em; line-height:1.22; font-weight:500; }
+.axis-tick.named-section b { font-size:1em; }
+.axis-tick time { color:var(--text-secondary); font-size:.8334em; line-height:1.2; font-variant-numeric:tabular-nums; }
 .week-column { position:relative; min-width:0; border-radius:8px; }
 .hourly-grid .axis-tick { justify-content:flex-start; }
 .hourly-grid .week-column { background-image:linear-gradient(to bottom,var(--border-subtle) 1px,transparent 1px); background-size:100% var(--week-unit); }
@@ -540,3 +541,9 @@
 #todayHabitGrid { -webkit-user-select:none; user-select:none; }
 
 .view { scroll-padding-bottom:88px; }
+
+.agenda-filter-group { min-inline-size:0; border:0; padding:0; margin:0 0 14px; }
+.agenda-filter-group legend { padding:0; margin-bottom:6px; font-size:14px; font-weight:600; }
+.agenda-filter-group > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:10px; }
+.agenda-filter-group .selectline { margin:0; min-height:44px; overflow-wrap:anywhere; }
+.agenda-filter-group input { flex-shrink:0; }

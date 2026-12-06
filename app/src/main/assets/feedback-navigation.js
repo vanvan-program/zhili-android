@@ -26,14 +26,14 @@ function editArchiveChips(){
    });
 }
 function remainingThisWeek(now,dates,board){
- const through=nextMidnight(dates[6]), today=ymd(now);
+ const through=nextMidnight(dates[6]), today=ymd(now),visible=agendaVisibility();
  if(S.items.some(i=>{
-   if(i.done||i.kind==='habit'||i.kind==='course')return false;
+   if(i.done||i.kind==='course'||!visible(i))return false;
    const span=agendaSpan(i);
    return overlaps(span,now.getTime(),through)||(i.planDate===today&&!plannedTime(i));
  }))return true;
  const lessons=board?.rows||dates.flatMap(d=>S.items.filter(i=>courseOn(i,d)).map(i=>({...i,date:ymd(d)})));
- return lessons.some(i=>i.date>today||i.date===today&&(!i.endClock||new Date(today+'T'+i.endClock)>now));
+ return lessons.some(i=>visible(i)&&(i.date>today||i.date===today&&(!i.endClock||new Date(today+'T'+i.endClock)>now)));
 }
 function navigateTab(id){
  if(id==='course'&&tab!=='course'&&calendarMode==='week'){

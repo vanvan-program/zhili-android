@@ -19,12 +19,15 @@ import java.time.*
 import java.time.temporal.TemporalAdjusters
 
 object TimetableAudit {
-    @JvmStatic fun withStyleSchedule(app: Shiyu, verify: Runnable) = runBlocking {
+    @JvmStatic @JvmOverloads fun withStyleSchedule(app: Shiyu, verify: Runnable, starts: List<String> = emptyList()) = runBlocking {
         val previous = app.store.prefs().activeScheduleId
         val monday = LocalDate.now(ZoneId.of(DEFAULT_ZONE)).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val titles = listOf("线性代数", "大学英语", "程序设计", "数据库原理", "实验物理")
         val courses = titles.mapIndexed { i, name -> Course(name = name, color = i, reminder = false) }
-        val table = Schedule(name = "秋季学期", week1Monday = monday.toString(), courses = courses,
+        val routine = if (starts.isEmpty()) TimeRoutine() else TimeRoutine(sections = starts.mapIndexed { i, start ->
+            Section(i + 1, start, LocalTime.parse(start).plusMinutes(45).toString())
+        })
+        val table = Schedule(name = "秋季学期", week1Monday = monday.toString(), courses = courses, routines = listOf(routine),
             sessions = courses.mapIndexed { i, c -> CourseSession(courseId = c.id, day = i + 1,
                 startSection = 1 + i % 3 * 2, endSection = 2 + i % 3 * 2, place = "教学楼 ${201 + i}") })
         try {

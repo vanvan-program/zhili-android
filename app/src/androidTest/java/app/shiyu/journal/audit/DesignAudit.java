@@ -246,6 +246,47 @@ public class DesignAudit extends Instrumentation {
                     ArrangementAudit.run();
                     result.putString("cards","arrangement parsing and habit baseline passed");finish(Activity.RESULT_OK,result);return;
                 }
+                if(agenda.equals("filter-seed")){
+                    ready(app,"S.version==='1.2.18'");
+                    js(app,"""
+                        const monday=day(700-(day().getDay()+6)%7),sat=movedDate(monday,5);
+                        function seed(title,fields){
+                          const old=S.items.find(i=>i.title===title);
+                          api('edit',{item:{...old,title,...fields}});refresh();
+                        }
+                        seed('微信读书打卡',{kind:'task',category:'习惯',due:Date.parse(ymd(sat)+'T12:30')});
+                        seed('课程资料核对',{kind:'event',category:'学习',startAt:ymd(monday)+'T10:30'});
+                        seed('晚间阅读习惯',{kind:'habit',category:'生活',clock:'23:58',frequency:'daily'});
+                        """);
+                    result.putString("seed","1.2.18 timed task, recurring habit and event");finish(Activity.RESULT_OK,result);return;
+                }
+                if(agenda.equals("agenda-filter")){
+                    result.putString("visibility",js(app,asset("agenda-filter-audit.js")));
+                    finish(Activity.RESULT_OK,result);return;
+                }
+                if(agenda.equals("section-ruler")){
+                    ready(app,"S.options.agendaFilter?.keywords.includes('大学英语')");
+                    directory=new File(getTargetContext().getExternalFilesDir(null),"agenda-1.2.19");
+                    if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("capture directory");
+                    TimetableAudit.withStyleSchedule((app.shiyu.journal.Shiyu)home.getApplication(),()->{
+                        try {
+                            js(app,"prefs({theme:'light',weekendDisplay:'show'});openAgenda(ymd(day(7)),'');action('mode','week')");
+                            ready(app,"$('#view-course .page-subtitle').textContent.includes('秋季学期')&&document.querySelectorAll('#weekBoard .axis-tick b').length===11");
+                            result.putString("ruler",js(app,asset("section-ruler-audit.js")));
+                            shot(app,"week");
+                            int width=Math.min(app.getWidth(),Math.round(320*home.getResources().getDisplayMetrics().density));
+                            runOnMainSync(()->{var p=app.getLayoutParams();p.width=width;app.setLayoutParams(p);});
+                            js(app,"prefs({theme:'dark'})");
+                            ready(app,"innerWidth<=321&&$('#view-course').scrollWidth<=$('#view-course').clientWidth+1");
+                            result.putString("narrow",js(app,asset("section-ruler-audit.js")));
+                            shot(app,"narrow-dark");
+                            js(app,"prefs({theme:'light'});nav('settings');openSettingsSection('agenda');action('agendaFilter')");
+                            ready(app,"sheet.open&&$('#sheetForm').elements.keywords.value.includes('大学英语')");
+                            shot(app,"filter");
+                        }catch(Exception error){throw new IllegalStateException(error);}
+                    },java.util.Arrays.asList("08:10","09:05","10:30","11:25","14:10","15:05","16:30","17:25","19:15","20:10","21:05"));
+                    finish(Activity.RESULT_OK,result);return;
+                }
                 if(agenda.equals("feedback-seed")){
                     ready(app,"S.version==='1.2.17'");
                     js(app,"""

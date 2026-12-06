@@ -4,7 +4,7 @@ function setting(title,sub,action,id='',on=null,value='配置 ›',formatted=fal
  const switchOn=on!==null;
  const description=formatted?documentRenderer.renderInline(sub):esc(sub);
  const names={homeCourse:'book',navSchedule:'cal',habits:'flame',modelSchedule:'cal',text:'cpu',vision:'eye',md:'down',csv:'down',guide:'info',release:'note',course:'cal'};
- const symbols={scheduleTools:'tool',calendarItems:'cal',chatSchedule:'cal',reviewMode:'layers',persona:'user',reviewOptions:'clock',permission:'bell',exact:'clock',reviewPanel:'review',theme:'moon',widget:'phone',backupAll:'down',restoreAll:'up',export:'down',categories:'tag',updates:'down',manual:'edit',editCategory:'tag'};
+ const symbols={agendaFilter:'cal',scheduleTools:'tool',calendarItems:'cal',chatSchedule:'cal',reviewMode:'layers',persona:'user',reviewOptions:'clock',permission:'bell',exact:'clock',reviewPanel:'review',theme:'moon',widget:'phone',backupAll:'down',restoreAll:'up',export:'down',categories:'tag',updates:'down',manual:'edit',editCategory:'tag'};
  const groupIcons={agenda:'cal',models:'cpu',reminders:'bell',appearance:'moon',data:'archive',about:'info'};
  const tile=icon((action==='settingsSection'?groupIcons[id]:names[id])||symbols[action]||'chr');
  const control=switchOn?`<span class="toggle ${on?'on':''}"></span>`:`<span class="settings-val">${esc(value)}</span>`;
@@ -40,6 +40,7 @@ function settings(){
    setting('首页显示今日课程','在「今日看板」中展示当天课程卡片与周次','switch','homeCourse',!!o.homeCourse),
    setting('导航栏显示「日程」','在底部查看课程、日程和待办截止时间','switch','navSchedule',o.navSchedule!==false),
    '<div class="settings-item theme-row"><span class="setting-tile">'+icon('cal')+'</span><span class="setting-copy"><b>周行程的周末</b><span class="settings-sub">自适应时，周六或周日有安排就同时显示两天</span></span><div class="theme-options" role="group" aria-label="周末显示方式">'+[['show','显示'],['hide','隐藏'],['auto','自适应']].map(([value,label])=>'<button type="button" data-a="weekendDisplay" data-id="'+value+'" aria-pressed="'+((o.weekendDisplay||'show')===value)+'">'+label+'</button>').join('')+'</div></div>',
+   setting('周行程与单日的显示内容','按类型、归档分类或标题关键词隐藏事项','agendaFilter','',null,'自定义 ›'),
    setting('打开日程','查看本周或单日安排','nav','course',null,'打开 ›'),
    setting('课程工具','课程列表、导入、调停课和作息','scheduleTools','',null,'打开 ›'),
    setting('习惯打卡模块','在今日看板中显示每日习惯与连续天数','switch','habits',o.habits!==false),
@@ -72,6 +73,24 @@ function settings(){
    setting('本版更新','查看已安装版本的更新公告','settingsDoc','release',null,'查看 ›'),
    setting('检查更新','查看正式版，选择 GitHub 或镜像源','updates','',null,'打开 ›')
  ]);
+}
+function editAgendaFilter(){
+ const filters=agendaFilters();
+ const names=[...new Set([...categories(),...filters.hiddenCategories])];
+ function choices(label,name,options,hidden){
+   return '<fieldset class="agenda-filter-group"><legend>'+esc(label)+'</legend><div>'+options.map(([key,text])=>
+     '<label class="selectline"><input type="checkbox" name="'+name+'" value="'+esc(key)+'" '+(hidden.includes(key)?'checked':'')+'>'+esc(text)+'</label>'
+   ).join('')+'</div></fieldset>';
+ }
+ const body=choices('隐藏这些类型','hiddenKinds',Object.entries(kinds),filters.hiddenKinds)
+   +choices('隐藏这些归档分类','hiddenCategories',names.map(n=>[n,n]),filters.hiddenCategories)
+   +field('隐藏标题含以下词的事项（每行一个）',area('keywords',filters.keywords.join('\n'),3));
+ modal('周行程与单日的显示内容',body,btn('取消','close','','secondary')+saveButton('保存'),form=>{
+   const words=form.get('keywords').split(/[\n,，]+/).map(s=>s.trim()).filter(Boolean);
+   const unique=new Map(words.map(s=>[s.toLowerCase(),s]));
+   prefs({agendaFilter:{hiddenKinds:form.getAll('hiddenKinds'),hiddenCategories:form.getAll('hiddenCategories'),keywords:[...unique.values()]}});
+   closeSheet();
+ });
 }
 function updatePanel(readState=()=>api('updateState')){
  const initial=readState();
@@ -134,6 +153,7 @@ function viewAction(act,id){
  case 'setTheme':prefs({theme:id});break;
  case 'quickTheme':closeSheet();prefs({theme:lastTheme?'light':'dark'});break;
  case 'day':selectedWeekday=Number(id);renderCalendar();break;
+ case 'agendaFilter':editAgendaFilter();break;
  case 'weekendDisplay':prefs({weekendDisplay:id});break;
  case 'weekCluster':openWeekCluster(JSON.parse(id));break;
  case 'collision':modal('同节次课程',id.split(',').map(n=>{const i=byId(n);return setting(i.title,courseSlot(i),'detail',i.id,null,'查看 ›')}).join(''));break;

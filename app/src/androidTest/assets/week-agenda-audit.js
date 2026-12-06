@@ -6,7 +6,7 @@ function mode(key){
  expect(api('state').options.weekendDisplay===key,'保存周末选项 '+key);
  nav('course');action('mode','week');
 }
-expect(S.build===31&&S.version==='1.2.18'&&S.items.some(i=>i.title==='核对实验报告')&&S.items.some(i=>i.title==='归还参考书')&&S.options.homeCourse,'旧版事项和设置');
+expect(S.build===32&&S.version==='1.2.19'&&S.items.some(i=>i.title==='核对实验报告')&&S.items.some(i=>i.title==='归还参考书')&&S.options.homeCourse,'旧版事项和设置');
 for(const item of S.items.filter(i=>i.title.startsWith('周行程验收·')))api('remove',{id:item.id});
 refresh();mode('show');openAgenda(todayKey(),'');action('mode','week');columns(7);
 const monday=day(-(day().getDay()+6)%7), board=readOverview(monday,7,'',{days:7});
@@ -20,7 +20,8 @@ const morning=breaks.map((t,i)=>add('早间'+i,{startAt:onBreak+t,endAt:onBreak+
 const early=morning.map(i=>host.querySelector('.week-column [data-id="'+i.id+'"]'));
 expect(early.every(Boolean)&&early[0].getBoundingClientRect().bottom<=early[1].getBoundingClientRect().top,'课前两个独立钟点各自显示');
 for(const i of morning)api('remove',{id:i.id});refresh();
-const weekStart=day(700-(day().getDay()+6)%7);
+// Use a different week from the upgrade fixtures in filter-seed.
+const weekStart=day(1050-(day().getDay()+6)%7);
 const dates=Array.from({length:7},(_,n)=>{const d=new Date(weekStart);d.setDate(d.getDate()+n);return ymd(d)});
 window.auditWeekend=dates[6];
 function showFar(){openAgenda(dates[0],'');action('mode','week')}

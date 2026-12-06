@@ -177,11 +177,16 @@ class JournalTimetable(private val app: Shiyu) {
         val rows = JSONArray()
         val occupied = mutableListOf<Pair<LocalTime, LocalTime>>()
         val visibleDays = week?.optInt("days", 7) ?: 7
+        val hiddenWords = week?.optJSONArray("courseKeywords")?.let { words ->
+            List(words.length()) { words.getString(it).lowercase() }
+        }.orEmpty()
         repeat(days.coerceIn(1,7)) { n ->
             val day = from.plusDays(n.toLong())
             val routine=CourseEngine.routine(s,day).sections
             for (o in CourseEngine.resolveDay(s,day,prefs.globalDayOverrides)) {
-                if (week != null && n < visibleDays) occupied.add(o.start to o.end)
+                if (week != null && n < visibleDays && hiddenWords.none(o.course.name.lowercase()::contains)) {
+                    occupied.add(o.start to o.end)
+                }
                 rows.put(JSONObject().put("nativeCourse",o.course.id).put("session",o.session.id)
                     .put("date",day.toString()).put("originalDate",CourseEngine.originalDate(o))
                     .put("schedule",s.id).put("title",o.course.name).put("kind","course")

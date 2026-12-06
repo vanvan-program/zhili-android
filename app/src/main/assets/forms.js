@@ -64,8 +64,9 @@ function detail(id){
  const sourceName=original?'来自 AI 对话 · '+stamp(original.at):'手动创建';
  const footer=(record.source?btn("💬 查看原对话","source",record.source,"source-pill"):"");
  const timing=itemTimes(record).map(([label,value])=>`<div class="form-group"><span class="form-label">${esc(label)}</span>${esc(value)}</div>`).join('');
- modal("编辑记录（支持 Markdown）",form+checks+timing+(record.kind==='habit'?btn('编辑频率与坚持天数','edit',record.id,'secondary'):'')+`<div class="detail-tools"><span>来源锚点：${esc(sourceName)}</span><details><summary>更多操作</summary>${extra}${record.kind==="event"&&moment(record)?btn("添加到系统日历","calendar",record.id) :""}<div class="detail"></div></details></div>`,saveButton("保存修改"),f=>{
+ modal("编辑记录（支持 Markdown）",form+checks+timing+checkline('hiddenFromAgenda','从周行程和单日隐藏这条记录',!!record.hiddenFromAgenda)+(record.kind==='habit'?btn('编辑频率与坚持天数','edit',record.id,'secondary'):'')+`<div class="detail-tools"><span>来源锚点：${esc(sourceName)}</span><details><summary>更多操作</summary>${extra}${record.kind==="event"&&moment(record)?btn("添加到系统日历","calendar",record.id) :""}<div class="detail"></div></details></div>`,saveButton("保存修改"),f=>{
  const item={...record,title:f.get("title").trim(),category:f.get("category"),detail:f.get("detail")};
+ if(f.has('hiddenFromAgenda'))item.hiddenFromAgenda=true;else delete item.hiddenFromAgenda;
  if(record.checks)item.checks=record.checks.map((c,n)=>({...c,done:f.has("check-"+n)}));
  mutate("edit",{item},"已保存修改");closeSheet();
  });
@@ -249,14 +250,21 @@ function formAction(a,id){
    api('removeUnusedCategory',{name:id});
    if(cat===id)cat='';
    const hidden=(S.options.hiddenArchiveChips||[]).filter(name=>name!==id);
-   prefs({hiddenArchiveChips:hidden});action('categories');
+   const filters=agendaFilters();
+   prefs({hiddenArchiveChips:hidden,agendaFilter:{...filters,hiddenCategories:filters.hiddenCategories.filter(c=>c!==id)}});action('categories');
  });break;
  case 'editCategory':{
  id=id||'';
  const current=S.categoryDefs.find(c=>c.name===id),pos=Math.max(0,categories().indexOf(id));
  const content=field('分类名称',input('name',id,'text','maxlength="32" required'))+field('配色',select('color',{blue:'蓝色',indigo:'靛青',green:'青绿',violet:'紫色',amber:'琥珀',rose:'玫瑰'},current?.color||'blue'))+field('排列位置',input('position',id?pos+1:S.categoryDefs.length+1,'number',`min="1" max="${categories().length+1}" required`));
  modal(id?'编辑分类':'新建自定义分类',id?content:field('分类名称',input('name','','text','maxlength="32" required placeholder="例如：毕业设计、旅行计划、副业"')),(current&&!S.items.some(i=>i.category===id)?btn('删除空分类','removeCategory',id,'danger'):'')+saveButton(id?'保存分类':'创建分类'),f=>{const name=f.get('name').trim();mutate('category',{old:id,name,color:f.get('color')||'blue',position:f.has('position')?Number(f.get('position'))-1:S.categoryDefs.length},'已保存分类');if(cat===id)cat=name;
- if(id&&id!==name&&(S.options.hiddenArchiveChips||[]).includes(id))prefs({hiddenArchiveChips:S.options.hiddenArchiveChips.map(c=>c===id?name:c)});
+ if(id&&id!==name){
+   const filters=agendaFilters(),chips=S.options.hiddenArchiveChips||[];
+   if(chips.includes(id)||filters.hiddenCategories.includes(id)){
+     const renamed=c=>c===id?name:c;
+     prefs({hiddenArchiveChips:chips.map(renamed),agendaFilter:{...filters,hiddenCategories:filters.hiddenCategories.map(renamed)}});
+   }
+ }
  closeSheet();draw()});break;
  }
  case 'persona':{

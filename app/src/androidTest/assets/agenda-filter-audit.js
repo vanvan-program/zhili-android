@@ -1,0 +1,50 @@
+const expect=(v,label)=>{if(!v)throw Error(label)};
+const byTitle=t=>S.items.find(i=>i.title===t);
+const task=byTitle('微信读书打卡'),event=byTitle('课程资料核对');
+expect(S.version==='1.2.19'&&S.build===32&&task?.kind==='task'&&event?.kind==='event','升级前的提醒和日程');
+const sat=ymd(new Date(task.due)),mon=event.startAt.slice(0,10),host=$('#weekBoard'),form=$('#sheetForm');
+const week=()=>{openAgenda(mon,'');action('mode','week')};
+const has=(el,i)=>!!el.querySelector('[data-id="'+i.id+'"]');
+const cols=()=>host.querySelectorAll('.day-heading').length;
+function editFilters(){
+ nav('settings');openSettingsSection('agenda');$('[data-a=agendaFilter]').click();
+ expect(sheet.open&&form.querySelectorAll('fieldset > legend').length===2,'过滤设置分组');
+}
+function setFilters(kinds,categories,keywords){
+ editFilters();
+ for(const el of form.querySelectorAll('input[name=hiddenKinds]'))el.checked=kinds.includes(el.value);
+ for(const el of form.querySelectorAll('input[name=hiddenCategories]'))el.checked=categories.includes(el.value);
+ form.elements.keywords.value=keywords;form.requestSubmit();week();
+}
+prefs({weekendDisplay:'auto',agendaFilter:null});week();
+expect(has(host,event)&&!has(host,task)&&!has($('#weekSummary'),task)&&cols()===5,'默认隐藏错分为待办的打卡，周末随之收起');
+openAgenda(sat,'');expect(!has($('#timelineList'),task)&&!$('#dayStrip .day-pill:nth-child(6) i'),'单日与日期标记');
+setFilters([],[],'');expect(has(host,task)&&cols()===7,'清空规则恢复周末和提醒');
+openAgenda(sat,'');expect(has($('#timelineList'),task),'恢复单日提醒');
+setFilters([],['习惯'],'');expect(!has(host,task)&&has(host,event),'仅按归档分类');
+setFilters(['event'],[],'');expect(has(host,task)&&!has(host,event)&&!has($('#weekSummary'),event),'仅按类型');
+setFilters([],[],'读书\n资料，读书');expect(!has(host,task)&&!has(host,event)&&cols()===5,'多条关键词合并匹配');
+expect(api('state').options.agendaFilter.keywords.length===2,'重复关键词合并');
+editFilters();form.elements.keywords.value='未保存';sheet.querySelector('[data-a=close]').click();
+expect(S.options.agendaFilter.keywords.includes('资料'),'取消不写入');
+setFilters([],[],'');host.querySelector('[data-id="'+task.id+'"]').click();
+form.elements.hiddenFromAgenda.checked=true;form.requestSubmit();
+expect(!has(host,task)&&!has($('#weekSummary'),task)&&byId(task.id).due===task.due,'逐条隐藏保留提醒');
+openAgenda(sat,'');expect(!has($('#timelineList'),task),'单日逐条隐藏');
+action('mode','tasks');chooseTaskRange('custom');form.elements.rangeStart.value=mon;form.elements.rangeEnd.value=sat;form.requestSubmit();
+expect(has($('#rangeTaskList'),task),'显隐不改变待办清单');
+nav('archive');detail(task.id);form.elements.hiddenFromAgenda.checked=false;form.requestSubmit();week();
+expect(has(host,task),'归档中取消单条隐藏');
+setFilters(['habit'],[],'打卡\n大学英语');
+const habit=byTitle('晚间阅读习惯');expect(habit?.due,'原有习惯提醒');
+openAgenda(ymd(new Date(habit.due)),'');expect(!has($('#timelineList'),habit),'按习惯类型隐藏');
+setFilters([],[],'大学英语');openAgenda(ymd(new Date(habit.due)),'');expect(has($('#timelineList'),habit),'允许恢复习惯提醒');
+setFilters(['habit'],[],'打卡\n大学英语');
+const sampleDays=weekdays.map((_,i)=>movedDate(new Date(mon+'T00:00'),i));
+expect(!remainingThisWeek(new Date(sat+'T08:00'),sampleDays,{rows:[]}), '被隐藏的周末提醒不阻止智能跳周');
+openAgenda(todayKey(),'');action('mode','week');
+expect(!host.textContent.includes('大学英语')&&host.textContent.includes('高等数学'),'原生课程标题过滤');
+setFilters(['course'],[],'');openAgenda(todayKey(),'');action('mode','week');
+expect(!host.querySelector('[class*=course-tone]')&&host.querySelector('.hourly-grid'),'隐藏课程后按小时显示');
+setFilters(['habit'],[],'打卡\n大学英语');
+return '旧版打卡待办、习惯提醒、原生课程、组合筛选、单条恢复、周末、汇总、日期标记、待办清单和智能跳周通过';

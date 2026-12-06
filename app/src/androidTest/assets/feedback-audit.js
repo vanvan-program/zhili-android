@@ -2,7 +2,7 @@ const check=(v,label)=>{if(!v)throw Error(label)};
 const click=s=>{const el=$(s);check(el,'missing '+s);el.click()};
 const title=s=>S.items.find(i=>i.title===s);
 const habit=title('验收·每日阅读'),legacy=title('验收·升级保留');
-check(S.version==='1.2.18'&&S.build===31&&legacy?.detail==='旧版保存'&&habit?.logs.includes(ymd(day(-1))),'旧版记录、打卡和版号');
+check(S.version==='1.2.19'&&S.build===32&&legacy?.detail==='旧版保存'&&habit?.logs.includes(ymd(day(-1))),'旧版记录、打卡和版号');
 for(const i of S.items.filter(i=>i.title==='验收·下周待办'))api('remove',{id:i.id});
 refresh();nav('today');prefs({habits:true});
 click('#todayDate');const form=$('#sheetForm');

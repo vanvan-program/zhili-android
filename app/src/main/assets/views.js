@@ -147,14 +147,14 @@ function agendaRow(item,periodTimes,date){
  return {course,item,range:weekTimeRange(item,date),order:onlyDate?'':part?.order??(time||'99:99'),html:'<div class="timeline-item"><span class="tl-time">'+esc(time||'待定')+'</span>'+entryButton(item,body,'tl-card '+(course?accentClass(item):label==='截止'?'agenda-deadline':'timeline-event')+(item.done?' agenda-done':''))+'</div>'};
 }
 let lastAgendaWeek;
-function agendaBuckets(dates,board,journal){
+function agendaBuckets(dates,board,journal,visible){
  const first=dates[0].getTime();
  if(lastAgendaWeek?.state===S && lastAgendaWeek.board===board && lastAgendaWeek.first===first && lastAgendaWeek.schedule===agendaSchedule)return lastAgendaWeek.rows;
  const periodTimes=board?.sections||[];
  const buckets=journal.map(rows=>rows.slice());
  const indices=new Map(dates.map((d,n)=>[ymd(d),n]));
  const courses=board?(board.rows||[]):agendaSchedule?[]:dates.flatMap(d=>S.items.filter(i=>courseOn(i,d)).map(i=>({...i,date:ymd(d)})));
- for(const lesson of courses){const n=indices.get(lesson.date);if(n!==undefined)buckets[n].push(agendaRow(lesson,periodTimes,dates[n]));}
+ for(const lesson of courses){const n=indices.get(lesson.date);if(n!==undefined&&visible(lesson))buckets[n].push(agendaRow(lesson,periodTimes,dates[n]));}
  for(const bucket of buckets)bucket.sort((a,b)=>a.order.localeCompare(b.order));
  lastAgendaWeek={state:S,board,first,schedule:agendaSchedule,rows:buckets,journal};
  return buckets;
@@ -177,11 +177,12 @@ function renderCalendar(){
    return;
  }
  const monday=weekOffset*7-(day().getDay()+6)%7,dates=weekdays.map((_,d)=>day(monday+d));
- const journal=lastAgendaWeek?.state===S&&lastAgendaWeek.first===dates[0].getTime()?lastAgendaWeek.journal:weekJournal(dates);
+ const filters=agendaFilters(),visible=agendaVisibility(filters);
+ const journal=lastAgendaWeek?.state===S&&lastAgendaWeek.first===dates[0].getTime()?lastAgendaWeek.journal:weekJournal(dates,visible);
  const visibleDays=S.options.weekendDisplay==='hide'?5:7;
  const occupied=journal.slice(0,visibleDays).flatMap(rows=>rows.map(row=>row.range).filter(Boolean));
- const board=scheduleOverview(dates[0],7,agendaSchedule,inWeek?{days:visibleDays,occupied}:null);
- const buckets=agendaBuckets(dates,board,journal);
+ const board=scheduleOverview(dates[0],7,agendaSchedule,inWeek?{days:visibleDays,occupied,courseKeywords:filters.keywords}:null);
+ const buckets=agendaBuckets(dates,board,journal,visible);
  $('#missingSchedule').hidden=!board?.missingSchedule;
  $('#view-course .page-subtitle').textContent=board?.error||[board?.name,board?.semester?weekLabel(dates[0],board.semester):''].filter(Boolean).join(' · ');
  const monthDay=d=>(d.getMonth()+1)+'月'+d.getDate()+'日';

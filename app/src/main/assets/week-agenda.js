@@ -26,11 +26,25 @@ function weekTimeRange(item,date){
  return [start,Math.min(86400,Math.max(start+1,end))];
 }
 
-function weekJournal(dates){
+function agendaFilters(){
+ const saved=S.options.agendaFilter||{};
+ return {
+   hiddenKinds:saved.hiddenKinds??['habit'],
+   hiddenCategories:saved.hiddenCategories??[],
+   keywords:saved.keywords??['打卡']
+ };
+}
+function agendaVisibility(filters=agendaFilters()){
+ const kinds=new Set(filters.hiddenKinds),categories=new Set(filters.hiddenCategories);
+ const words=filters.keywords.map(s=>s.toLowerCase());
+ return item=>!item.hiddenFromAgenda&&!kinds.has(item.kind)&&!categories.has(item.category)
+   &&(!words.length||!words.some(word=>(item.title||'').toLowerCase().includes(word)));
+}
+function weekJournal(dates,visible=agendaVisibility()){
  const days=dates.map(()=>[]);
  const first=dates[0].getTime(),limit=nextMidnight(dates[6]);
  for(const item of S.items){
-   if(item.kind==='course'||item.kind==='habit')continue;
+   if(item.kind==='course'||!visible(item))continue;
    const span=agendaSpan(item);
    if(!overlaps(span,first,limit))continue;
    for(let d=0;d<7;d++){
@@ -198,11 +212,19 @@ function renderWeekGrid(host,dates,board,buckets,mode){
  const ruler=document.createElement('div');
  ruler.className='week-ruler';
  for(const band of axis.tracks){
+   if(!band.number&&!band.hour)continue;
    const tick=document.createElement('div');
    tick.className='axis-tick';
-   tick.style.flexGrow=band.units;
-   if(band.number)tick.innerHTML='<b>'+esc(band.label||band.number)+'</b><small>'+weekClock(band.start)+'<br>'+weekClock(band.end)+'</small>';
-   else if(band.hour)tick.innerHTML='<small>'+weekClock(band.start)+'</small>';
+   tick.style.top=(100*band.top/axis.height)+'%';
+   tick.style.height=(100*band.units/axis.height)+'%';
+   const from=weekClock(band.start),until=weekClock(band.end);
+   if(band.hour)tick.innerHTML='<time>'+from+'</time>';
+   else{
+     const label=String(band.label||band.number);
+     tick.classList.toggle('named-section',label!==String(band.number));
+     tick.setAttribute('aria-label',label+'，'+from+' 至 '+until);
+     tick.innerHTML='<b>'+esc(label)+'</b><time>'+from+'</time><time>'+until+'</time>';
+   }
    ruler.append(tick);
  }
  body.append(ruler);
