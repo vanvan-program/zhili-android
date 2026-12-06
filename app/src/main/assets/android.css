@@ -109,7 +109,7 @@ dialog #toast { position: fixed; }
   #view-chat:has(#input:focus) .chat-composer { padding-bottom: 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  *, *::before, *::after, dialog::backdrop { animation: none !important; transition: none !important; }
 }
 
 #aiSearchAnswer { border-color: var(--purple); background: var(--purple-soft); white-space: pre-wrap; font-size: 13px; }
@@ -160,7 +160,7 @@ button.extract-title { display: block; }
 #archiveMore { display: block; margin: 12px auto; }
 #archiveMore[hidden] { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduce"]) .view.active[data-arrive] > :is(.page-header,.chat-header) {
+  :root:not([data-motion="reduce"]) .view.active[data-arrive] :is(.page-header > :first-child,.chat-header > h2) {
     animation: page-arrival 130ms cubic-bezier(.2,.7,.3,1);
   }
   .view[data-arrive="forward"] { --entry-x: 8px; }
@@ -200,22 +200,25 @@ button.extract-title { display: block; }
     :root:not([data-motion="reduce"]) dialog.sheet {
       animation: none;
       opacity: 0;
-      transform: translateY(18px);
-      transition: transform 150ms cubic-bezier(.2,.75,.25,1), opacity 120ms ease-out,
-                  display 150ms allow-discrete, overlay 150ms allow-discrete;
+      transform: translateY(10px);
+      transition: transform 110ms ease-in, opacity 110ms ease-in,
+                  display 110ms allow-discrete, overlay 110ms allow-discrete;
     }
     :root:not([data-motion="reduce"]) dialog.sheet[open] {
       opacity: 1;
       transform: none;
+      transition-duration: 160ms;
+      transition-timing-function: cubic-bezier(.2,.75,.25,1);
     }
     :root:not([data-motion="reduce"]) dialog.sheet::backdrop {
       animation: none;
       opacity: 0;
-      transition: opacity 150ms ease-out, display 150ms allow-discrete, overlay 150ms allow-discrete;
+      transition: opacity 110ms ease-out, display 110ms allow-discrete, overlay 110ms allow-discrete;
     }
     :root:not([data-motion="reduce"]) dialog.sheet[open]::backdrop {
       animation: none;
       opacity: 1;
+      transition-duration: 160ms;
     }
     @starting-style {
       :root:not([data-motion="reduce"]) dialog.sheet[open] { opacity: 0; transform: translateY(18px); }

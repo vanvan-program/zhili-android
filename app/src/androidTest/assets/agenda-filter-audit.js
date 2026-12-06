@@ -1,7 +1,7 @@
 const expect=(v,label)=>{if(!v)throw Error(label)};
 const byTitle=t=>S.items.find(i=>i.title===t);
 const task=byTitle('微信读书打卡'),event=byTitle('课程资料核对');
-expect(S.version==='1.2.19'&&S.build===32&&task?.kind==='task'&&event?.kind==='event','升级前的提醒和日程');
+expect(S.version==='1.2.20'&&S.build===33&&task?.kind==='task'&&event?.kind==='event','升级前的提醒和日程');
 const sat=ymd(new Date(task.due)),mon=event.startAt.slice(0,10),host=$('#weekBoard'),form=$('#sheetForm');
 const week=()=>{openAgenda(mon,'');action('mode','week')};
 const has=(el,i)=>!!el.querySelector('[data-id="'+i.id+'"]');

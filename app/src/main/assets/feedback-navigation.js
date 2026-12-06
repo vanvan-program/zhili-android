@@ -68,18 +68,57 @@ function swipeArea(target){
  }
  return target.closest('#view-course .segmented')?'modes':page.id;
 }
-let touch=null;
+const reducedSwipeMotion=matchMedia('(prefers-reduced-motion: reduce)');
+const swipeMotionEnabled=()=>!reducedSwipeMotion.matches&&document.documentElement.dataset.motion!=='reduce';
+const swipeSurface=area=>area==='modes'||area==='view-course'?$('#agendaContent'):$('.view.active');
+const swipeTransform=x=>'translateX('+x+'px)';
+let touch=null,swipeAnimation=null;
+
+function settleSwipe(surface,from,arriving=false){
+ swipeAnimation?.cancel();
+ if(!from||!swipeMotionEnabled()||!surface.animate)return;
+ swipeAnimation=surface.animate([
+   {transform:swipeTransform(from),opacity:arriving ? 0.88 : 1},
+   {transform:'none',opacity:1}
+ ],{duration:arriving?185:145,easing:'cubic-bezier(.2,.75,.25,1)'});
+}
+function releaseTouch(){
+ const start=touch;
+ if(start){
+   clearTimeout(start.timer);
+   if(start.dragging){
+     start.surface.classList.remove('swipe-dragging');
+     start.surface.style.removeProperty('transform');
+     if(start.group){
+       start.group.classList.remove('swipe-tracking');
+       start.group.style.removeProperty('--swipe-selection-x');
+     }
+   }
+   touch=null;
+ }
+ return start;
+}
+function cancelTouch(){
+ const start=releaseTouch();
+ if(start?.dragging)settleSwipe(start.surface,start.offset);
+}
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){releaseTouch();swipeAnimation?.cancel();}
+});
+reducedSwipeMotion.addEventListener?.('change',()=>{
+ if(reducedSwipeMotion.matches){releaseTouch();swipeAnimation?.cancel();}
+});
 document.addEventListener('contextmenu',e=>{
  if(e.target.closest('#todayHabitGrid .habit-btn'))e.preventDefault();
 });
-function cancelTouch(){if(touch)clearTimeout(touch.timer);touch=null;}
 document.addEventListener('touchstart',e=>{
  cancelTouch();
  if(e.touches.length!==1)return;
  const target=e.target,area=swipeArea(target);
  if(!area)return;
  const p=e.touches[0];
- touch={area,x:p.clientX,y:p.clientY,tab,held:false};
+ const group=target.closest('#bottomNav,#view-course .segmented');
+ touch={area,x:p.clientX,y:p.clientY,tab,surface:swipeSurface(area),group,selected:group?.querySelector('.active'),offset:0,dragging:false,held:false};
  const habit=target.closest('#todayHabitGrid .habit-btn');
  if(habit)touch.timer=setTimeout(()=>{
    touch.held=true;editor(byId(habit.dataset.id));
@@ -88,26 +127,60 @@ document.addEventListener('touchstart',e=>{
 document.addEventListener('touchmove',e=>{
  if(!touch)return;
  if(e.touches.length!==1){cancelTouch();return;}
- const dx=Math.abs(e.touches[0].clientX-touch.x),dy=Math.abs(e.touches[0].clientY-touch.y);
- if(dx>8||dy>8)clearTimeout(touch.timer);
- if(!touch.held&&dy>18&&dy>dx)cancelTouch();
+ const dx=e.touches[0].clientX-touch.x,ax=Math.abs(dx),dy=Math.abs(e.touches[0].clientY-touch.y);
+ if(ax>8||dy>8)clearTimeout(touch.timer);
+ if(touch.held)return;
+ if(tab!==touch.tab||sheet.open||dy>18&&dy>ax){cancelTouch();return;}
+ if(!touch.dragging){
+   if(ax<9||ax<dy*1.5)return;
+   touch.dragging=true;
+   // Pick up an unfinished arrival at its displayed position on a quick second swipe.
+   touch.origin=0;
+   if(swipeAnimation?.playState==='running'&&swipeAnimation.effect.target===touch.surface){
+     const transform=getComputedStyle(touch.surface).transform;
+     if(transform!=='none')touch.origin=new DOMMatrixReadOnly(transform).m41;
+     swipeAnimation.cancel();
+   }
+   touch.surface.classList.add('swipe-dragging');
+ }
+ if(!swipeMotionEnabled())return;
+ const reach=Math.min(96,innerWidth*.23);
+ touch.offset=touch.origin+reach*dx/(reach+ax);
+ touch.surface.style.transform=swipeTransform(touch.offset);
+ if(touch.selected){
+   const neighbor=dx<0?touch.selected.nextElementSibling:touch.selected.previousElementSibling;
+   const progress=neighbor?-Math.sign(dx)*Math.min(100,100*ax/(innerWidth*.35)):0;
+   touch.group.classList.add('swipe-tracking');
+   touch.group.style.setProperty('--swipe-selection-x',progress+'%');
+ }
 },{passive:true});
 document.addEventListener('touchcancel',cancelTouch,{passive:true});
 document.addEventListener('touchend',e=>{
  if(!touch)return;
- const start=touch;cancelTouch();
+ const start=releaseTouch();
  if(start.held){if(e.cancelable)e.preventDefault();return;}
  if(start.tab!==tab||sheet.open||e.touches.length)return;
  const dx=e.changedTouches[0].clientX-start.x,dy=e.changedTouches[0].clientY-start.y;
- if(Math.abs(dx)<48||Math.abs(dx)<Math.abs(dy)*1.5)return;
+ if(Math.abs(dx)<48||Math.abs(dx)<Math.abs(dy)*1.5){
+   if(start.dragging){
+     if(e.cancelable)e.preventDefault();
+     settleSwipe(start.surface,start.offset);
+   }
+   return;
+ }
  if(e.cancelable)e.preventDefault();
  const direction=dx<0?1:-1;
  if(start.area==='navigation'){
    const pages=Array.from($('#bottomNav').children,b=>b.dataset.id);
-   const next=pages[pages.indexOf(tab)+direction];if(next)navigateTab(next);
+   const next=pages[pages.indexOf(tab)+direction];
+   if(!next){settleSwipe(start.surface,start.offset);return;}
+   navigateTab(next);
  }else if(start.area==='view-today')selectBoardDate(movedDate(boardDate(),direction));
  else if(start.area==='modes'){
    const modes=['week','day','tasks'];
-   const next=modes[modes.indexOf(calendarMode)+direction];if(next)action('mode',next);
+   const next=modes[modes.indexOf(calendarMode)+direction];
+   if(!next){settleSwipe(start.surface,start.offset);return;}
+   action('mode',next);
  }else shiftAgenda(direction);
+ settleSwipe(swipeSurface(start.area),direction*Math.min(64,innerWidth*.15),true);
 },{passive:false});

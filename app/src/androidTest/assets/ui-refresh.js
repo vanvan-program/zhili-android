@@ -2,7 +2,7 @@
 function check(value,label){if(!value)throw Error(label);}
 function click(selector){const target=$(selector);check(target&&!target.hidden,selector);target.click();}
 const record=title=>S.items.find(i=>i.title===title);
-check(S.version==='1.2.19'&&S.build===32,'installed version');
+check(S.version==='1.2.20'&&S.build===33,'installed version');
 check(record('核对实验报告')&&record('归还参考书')&&S.options.homeCourse,'old data and preference');
 check(S.messages.some(m=>m.body.includes('带学生证'))&&S.drafts.length,'old conversation and pending card');
 nav('today');

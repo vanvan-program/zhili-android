@@ -108,30 +108,32 @@
           <button id="seg-timeline" class="seg-btn" data-a="mode" data-id="day">单日</button>
           <button class="seg-btn" data-a="mode" data-id="tasks">待办</button>
         </div>
-        <div id="missingSchedule" class="card pad" hidden>组件绑定的课表已不存在。 <button class="link" data-a="activeSchedule">查看当前课表</button></div>
-        <div class="week-nav">
-          <button class="week-nav-btn" data-a="shift" data-id="-1" aria-label="上一周"><svg class="ic" aria-hidden="true"><use href="#i-chl"></use></svg></button>
-          <div class="agenda-date-nav">
-            <span id="weekLabel"></span>
-            <button type="button" class="week-nav-btn" id="agendaReturnLabel" data-a="agendaToday" hidden></button>
+        <div id="agendaContent">
+          <div id="missingSchedule" class="card pad" hidden>组件绑定的课表已不存在。 <button class="link" data-a="activeSchedule">查看当前课表</button></div>
+          <div class="week-nav">
+            <button class="week-nav-btn" data-a="shift" data-id="-1" aria-label="上一周"><svg class="ic" aria-hidden="true"><use href="#i-chl"></use></svg></button>
+            <div class="agenda-date-nav">
+              <span id="weekLabel"></span>
+              <button type="button" class="week-nav-btn" id="agendaReturnLabel" data-a="agendaToday" hidden></button>
+            </div>
+            <button class="week-nav-btn" data-a="shift" data-id="1" aria-label="下一周"><svg class="ic" aria-hidden="true"><use href="#i-chr"></use></svg></button>
           </div>
-          <button class="week-nav-btn" data-a="shift" data-id="1" aria-label="下一周"><svg class="ic" aria-hidden="true"><use href="#i-chr"></use></svg></button>
-        </div>
-        <div id="calTimetablePane"><div id="weekBoard" class="week-scroll"></div><div id="weekSummary"></div></div>
-        <div id="calTimelinePane">
-          <div class="day-strip" id="dayStrip"></div>
-          <div id="timelineList"></div>
-        </div>
-        <div id="agendaTasksPane" hidden>
-          <div class="task-range-controls" role="group" aria-label="待办日期范围">
-            <button class="cat-chip" data-a="taskRange" data-id="week">本周</button>
-            <button class="cat-chip" data-a="taskRange" data-id="month">本月</button>
-            <button class="cat-chip" data-a="taskRange" data-id="custom" aria-haspopup="dialog">自选时段</button>
+          <div id="calTimetablePane"><div id="weekBoard" class="week-scroll"></div><div id="weekSummary"></div></div>
+          <div id="calTimelinePane">
+            <div class="day-strip" id="dayStrip"></div>
+            <div id="timelineList"></div>
           </div>
-          <div class="card task-list-card">
-            <div class="task-range-summary"><span id="taskDates"></span><span id="taskCount"></span></div>
-            <div id="rangeTaskList"></div>
-            <button id="moreRangeTasks" class="link" data-a="moreRangeTasks" hidden>查看更多待办</button>
+          <div id="agendaTasksPane" hidden>
+            <div class="task-range-controls" role="group" aria-label="待办日期范围">
+              <button class="cat-chip" data-a="taskRange" data-id="week">本周</button>
+              <button class="cat-chip" data-a="taskRange" data-id="month">本月</button>
+              <button class="cat-chip" data-a="taskRange" data-id="custom" aria-haspopup="dialog">自选时段</button>
+            </div>
+            <div class="card task-list-card">
+              <div class="task-range-summary"><span id="taskDates"></span><span id="taskCount"></span></div>
+              <div id="rangeTaskList"></div>
+              <button id="moreRangeTasks" class="link" data-a="moreRangeTasks" hidden>查看更多待办</button>
+            </div>
           </div>
         </div>
       </section>

@@ -6,7 +6,7 @@ function mode(key){
  expect(api('state').options.weekendDisplay===key,'保存周末选项 '+key);
  nav('course');action('mode','week');
 }
-expect(S.build===32&&S.version==='1.2.19'&&S.items.some(i=>i.title==='核对实验报告')&&S.items.some(i=>i.title==='归还参考书')&&S.options.homeCourse,'旧版事项和设置');
+expect(S.build===33&&S.version==='1.2.20'&&S.items.some(i=>i.title==='核对实验报告')&&S.items.some(i=>i.title==='归还参考书')&&S.options.homeCourse,'旧版事项和设置');
 for(const item of S.items.filter(i=>i.title.startsWith('周行程验收·')))api('remove',{id:item.id});
 refresh();mode('show');openAgenda(todayKey(),'');action('mode','week');columns(7);
 const monday=day(-(day().getDay()+6)%7), board=readOverview(monday,7,'',{days:7});

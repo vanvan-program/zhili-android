@@ -417,6 +417,40 @@
 .segmented { border-radius:12px; background:var(--bg-card-subtle); }
 .seg-btn { min-height:42px; }
 .seg-btn.active { color:var(--text-primary); background:var(--bg-card); }
+
+/* The highlight shares the first button's grid cell. Percent translations
+   stay aligned when the optional schedule tab or the viewport size changes. */
+@supports selector(:has(> .active)) {
+  :is(.bottom-nav, .segmented) {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .segmented, .seg-btn { position: relative; }
+  .seg-btn { transition: none; }
+  :is(.bottom-nav, .segmented):has(> .active)::before {
+    content: "";
+    position: absolute;
+    grid-area: 1 / 1 / 2 / 2;
+    inset: 0;
+    pointer-events: none;
+    transform: translateX(calc(var(--selection-x, 0%) + var(--swipe-selection-x, 0%)));
+  }
+  .bottom-nav::before { background: var(--accent-soft); border-radius: 18px; }
+  .segmented::before { background: var(--bg-card); border-radius: 9px; box-shadow: var(--shadow-sm); }
+  .bottom-nav .nav-item.active, .segmented .seg-btn.active { background: transparent; box-shadow: none; }
+  :is(.bottom-nav, .segmented):has(> :nth-child(2).active) { --selection-x: 100%; }
+  :is(.bottom-nav, .segmented):has(> :nth-child(3).active) { --selection-x: 200%; }
+  .bottom-nav:has(> :nth-child(4).active) { --selection-x: 300%; }
+  .bottom-nav:has(> :nth-child(5).active) { --selection-x: 400%; }
+  @media (prefers-reduced-motion: no-preference) {
+    :root:not([data-motion="reduce"]) :is(.bottom-nav, .segmented)::before {
+      transition: transform 180ms cubic-bezier(.2,.75,.25,1);
+    }
+    :root:not([data-motion="reduce"]) .swipe-tracking::before { transition: none; }
+  }
+}
 .week-nav-btn { min-height:44px; min-width:44px; }
 .week-scroll { padding:6px 5px 8px; background:var(--bg-card); border:1px solid var(--border); border-radius:16px; }
 .week-grid { --week-unit:56px; --week-gutter:max(36px,calc(5ch + 8px)); font-size:12px; font-variant-numeric:tabular-nums; }
@@ -537,7 +571,11 @@
 .setting-directory { margin-top:16px; }
 #settingsBack { min-height:44px; margin-bottom:6px; }
 .chip-edit { flex-shrink:0; }
-#bottomNav { touch-action:pan-y; }
+#bottomNav, #view-course .segmented { touch-action:pan-y pinch-zoom; }
+:root[data-motion="reduce"] .swipe-dragging { transform:none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .swipe-dragging { transform:none !important; }
+}
 #todayHabitGrid { -webkit-user-select:none; user-select:none; }
 
 .view { scroll-padding-bottom:88px; }

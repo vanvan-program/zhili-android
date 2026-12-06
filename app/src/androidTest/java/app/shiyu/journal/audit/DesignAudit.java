@@ -68,6 +68,9 @@ public class DesignAudit extends Instrumentation {
         try(var out=new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(tap))){out.readAllBytes();}
     }
     private void gesture(String selector,int direction,boolean hold)throws Exception{
+        gesture(selector,direction,hold,false);
+    }
+    private void gesture(String selector,int direction,boolean hold,boolean vertical)throws Exception{
         String target=JSONObject.quote(selector);
         if(hold)js(app,"$(" + target + ").scrollIntoView({block:'center'})");
         SystemClock.sleep(250);
@@ -76,11 +79,17 @@ public class DesignAudit extends Instrumentation {
         int x=origin[0]+pos.getInt("x"),y=origin[1]+pos.getInt("y"),delta=hold?0:direction*pos.getInt("delta");
         String hit=js(app,"const el=$("+target+"),r=el.getBoundingClientRect(),point=document.elementFromPoint(r.x+r.width/2+"+delta+"/devicePixelRatio,r.y+r.height/2);return point&&el.contains(point)?'ok':point?.outerHTML.slice(0,160)");
         if(!"ok".equals(hit)&&hold)throw new IOException("Long press obscured by "+hit);
-        String command="input swipe "+(x+delta)+" "+y+" "+(x-delta)+" "+y+" "+(hold?780:290);
+        int dx=vertical?0:delta,dy=vertical?delta:0;
+        String command="input swipe "+(x+dx)+" "+(y+dy)+" "+(x-dx)+" "+(y-dy)+" "+(hold?780:290);
         try(var out=new android.os.ParcelFileDescriptor.AutoCloseInputStream(getUiAutomation().executeShellCommand(command))){out.readAllBytes();}
     }
     private void show(WebView w){
         runOnMainSync(()->{reference.setVisibility(w==reference?View.VISIBLE:View.INVISIBLE);app.setVisibility(w==app?View.VISIBLE:View.INVISIBLE);});
+    }
+    private void verifySwipe(String selector,int direction,String state,boolean completed)throws Exception{
+        gesture(selector,direction,false);
+        ready(app,state);
+        js(app,"window.checkSwipeMotion("+direction+","+completed+")");
     }
     private void shot(WebView w,String name)throws Exception{
         js(w,"document.getAnimations().forEach(a=>{try{a.finish()}catch(e){}}); void document.body.offsetHeight;window.auditPaint=false;requestAnimationFrame(()=>requestAnimationFrame(()=>window.auditPaint=true))");
@@ -242,6 +251,58 @@ public class DesignAudit extends Instrumentation {
             runOnMainSync(()->{app=findWeb(home.getWindow().getDecorView());frame=(FrameLayout)app.getParent();});
             ready(app,"typeof S!=='undefined'&&!!S.version");
             if(agenda!=null){
+                if(agenda.equals("swipe-upgrade-seed") || agenda.equals("swipe-upgrade-check")){
+                    if(agenda.equals("swipe-upgrade-seed")){
+                        ready(app,"S.version==='1.2.19'&&S.build===32");
+                        js(app,"api('edit',{item:{title:'横滑升级验收',kind:'note',category:'工作',detail:'保留正文'}});prefs({navSchedule:false});refresh()");
+                    }else{
+                        ready(app,"S.version==='1.2.20'&&S.build===33");
+                    }
+                    ready(app,"S.items.some(i=>i.title==='横滑升级验收'&&i.detail==='保留正文')&&S.options.navSchedule===false&&!$('#bottomNav [data-id=course]')");
+                    result.putString("upgrade",agenda);finish(Activity.RESULT_OK,result);return;
+                }
+                if(agenda.equals("swipe-motion")){
+                    js(app,"S.options={...S.options,navSchedule:true};nav('today');selectBoardDate(day());");
+                    js(app,asset("swipe-motion.js"));
+                    verifySwipe("#todayFocus",1,"boardDateKey===ymd(day(1))",true);
+                    verifySwipe("#todayFocus",-1,"!boardDateKey",true);
+                    verifySwipe("#bottomNav",-1,"tab==='today'",false);
+                    verifySwipe("#bottomNav",1,"tab==='course'",true);
+                    js(app,"action('mode','week');action('agendaToday')");
+                    verifySwipe("#weekLabel",1,"weekOffset===1",true);
+                    verifySwipe("#view-course .segmented",1,"calendarMode==='day'",true);
+                    js(app,"selectedWeekday=6;renderCalendar()");
+                    verifySwipe("#weekLabel",1,"weekOffset===2&&selectedWeekday===0",true);
+                    verifySwipe("#view-course .segmented",1,"calendarMode==='tasks'",true);
+                    js(app,"taskRangeMode='week';taskRangeOffset=0;renderCalendar()");
+                    verifySwipe(".task-list-card",-1,"taskRangeOffset===-1",true);
+                    js(app,"nav('today');window.checkInterruptedSwipes()");
+                    js(app,"""
+                        const strip=document.createElement('div');
+                        strip.id='swipeScrollFixture';strip.style.cssText='height:64px;overflow-x:auto';
+                        const track=document.createElement('div');
+                        track.style.cssText='width:200%;height:64px';strip.append(track);
+                        $('#todayFocus').after(strip);
+                        const spacer=document.createElement('div');
+                        spacer.style.height='120vh';$('#view-today').append(spacer);
+                        strip.scrollIntoView({block:'center'});
+                        if(strip.scrollWidth<=strip.clientWidth)throw Error('Missing horizontal overflow');
+                        """);
+                    gesture("#swipeScrollFixture",1,false);
+                    ready(app,"$('#swipeScrollFixture').scrollLeft>0&&!boardDateKey");
+                    js(app,"$('#view-today').scrollTop=0");
+                    gesture(".views-container",1,false,true);
+                    ready(app,"$('#view-today').scrollTop>0&&!boardDateKey&&!$('.swipe-dragging')");
+                    result.putString("swipes",js(app,"return S.reduceMotion?'reduced':'normal'"));
+                    finish(Activity.RESULT_OK,result);return;
+                }
+                if(agenda.equals("selection-motion")){
+                    js(app,asset("selection-motion.js"));
+                    ready(app,"window.selectionMotionResult !== undefined");
+                    JSONObject report=new JSONObject(js(app,"return JSON.stringify(window.selectionMotionResult)"));
+                    if(!report.optBoolean("ok"))throw new IOException(report.toString());
+                    result.putString("selectionMotion",report.toString());finish(Activity.RESULT_OK,result);return;
+                }
                 if(agenda.equals("arrangement-cards")){
                     ArrangementAudit.run();
                     result.putString("cards","arrangement parsing and habit baseline passed");finish(Activity.RESULT_OK,result);return;
