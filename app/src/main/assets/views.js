@@ -72,6 +72,11 @@ function eventTimeOn(item,date){
  const finish=end===until?'次日 00:00':endClock;
  return {time:startClock,label:'至 '+finish,order:startClock};
 }
+let todayClockDate='',todayClockUpdate;
+function tickToday(){
+ if(todayClockDate!==todayKey()||!todayClockUpdate)renderToday();
+ else todayClockUpdate();
+}
 function renderToday(){
  const date=boardDate(), key=ymd(date), isToday=key===todayKey(), tomorrow=nextMidnight(date), today=[], overdue=[];
  for(const item of S.items){
@@ -91,19 +96,24 @@ function renderToday(){
  const completed=done.length+checkedCount;
  const board=S.options.homeCourse?scheduleOverview(date,1):null;
  const courses=!S.options.homeCourse?[]:board?(board.rows||[]):S.items.filter(i=>courseOn(i,date));
- const currentClock=clock(new Date());
- const upcoming=courses.filter(i=>!isToday||i.clock&&(i.endClock?i.endClock>currentClock:i.clock>=currentClock)).sort((a,b)=>(a.clock||'').localeCompare(b.clock||''));
- const next=upcoming[0], focus=next||open[0]||overdue[0];
- const active=isToday&&next&&next.clock<=currentClock;
- const focusLabel=next?(!isToday?'当日课程':active?'正在上课':'下一节 · '+courseBadge(next,new Date())):open.length?(isToday?'今日待办':'当日待办'):overdue.length?'逾期待办':isToday?'今日安排':'当日安排';
- const focusTime=next?[next.clock,next.endClock].filter(Boolean).join(' – '):focus?timeLabel(focus):'';
- const focusPlace=next?next.location:focus?.category;
+ todayClockUpdate=()=>{
+   const currentClock=clock(new Date());
+   const upcoming=courses.filter(i=>!isToday||i.clock&&(i.endClock?i.endClock>currentClock:i.clock>=currentClock)).sort((a,b)=>(a.clock||'').localeCompare(b.clock||''));
+   const next=upcoming[0], focus=next||open[0]||overdue[0];
+   const active=isToday&&next&&next.clock<=currentClock;
+   const focusLabel=next?(!isToday?'当日课程':active?'正在上课':'下一节 · '+courseBadge(next,new Date())):open.length?(isToday?'今日待办':'当日待办'):overdue.length?'逾期待办':isToday?'今日安排':'当日安排';
+   const focusTime=next?[next.clock,next.endClock].filter(Boolean).join(' – '):focus?timeLabel(focus):'';
+   const focusPlace=next?next.location:focus?.category;
+   updateMarkup($('#todayFocus'),`<div class="focus-k"><i></i>${esc(focusLabel)}</div><div class="focus-t">${esc(focus?.title||(habits.length?'习惯打卡':done.length?'待办已完成':'当天暂无安排'))}</div><div class="focus-m">${focusTime?`<span>${icon('clock')}${esc(focusTime)}</span>`:''}${focusPlace?`<span>${icon(next?'pin':'tag')}${esc(focusPlace)}</span>`:''}</div><progress class="focus-progress" aria-label="当日完成进度" max="${total||1}" value="${completed}"></progress><div class="focus-f"><span>${S.options.homeCourse?(isToday?'剩余 ':'')+upcoming.length+' 节课 · ':''}${open.length+overdue.length} 件待办${habits.length?' · '+habits.length+' 项习惯':''}</span><span>已完成 ${completed}/${total}</span></div>`);
+   updateMarkup($('#todayCoursesStrip'),courses.map(i=>entryButton(i,`${isToday&&i===next?`<span class="next-tag">${active?'进行中':'下一节'}</span>`:''}<div class="bar"></div><b>${esc(i.title)}</b><span>${esc([i.clock,i.endClock].filter(Boolean).join('–')||courseSlot(i))}</span><span>${esc(i.location)}</span>`,'cc-card '+accentClass(i)+(i===next?' next':''))).join('')||empty('当天没有课'));
+ };
+ todayClockDate=todayKey();
+ todayClockUpdate();
  $('#todayDate').textContent=(date.getFullYear()!==day().getFullYear()?date.getFullYear()+'年':'')+`${date.getMonth()+1}月${date.getDate()}日`;
  $('#todayDate').setAttribute('aria-label',key+'，选择日期');
  $('#view-today .page-subtitle span').textContent=weekdays[(date.getDay()+6)%7];
  $('#todayWeekMeta').hidden=!S.options.homeCourse||!!(board&&!board.id);
  $('#todayWeekMeta').textContent=' · '+weekLabel(date,board?.semester);
- updateMarkup($('#todayFocus'),`<div class="focus-k"><i></i>${esc(focusLabel)}</div><div class="focus-t">${esc(focus?.title||(habits.length?'习惯打卡':done.length?'待办已完成':'当天暂无安排'))}</div><div class="focus-m">${focusTime?`<span>${icon('clock')}${esc(focusTime)}</span>`:''}${focusPlace?`<span>${icon(next?'pin':'tag')}${esc(focusPlace)}</span>`:''}</div><progress class="focus-progress" aria-label="当日完成进度" max="${total||1}" value="${completed}"></progress><div class="focus-f"><span>${S.options.homeCourse?(isToday?'剩余 ':'')+upcoming.length+' 节课 · ':''}${open.length+overdue.length} 件待办${habits.length?' · '+habits.length+' 项习惯':''}</span><span>已完成 ${completed}/${total}</span></div>`);
  updateMarkup($('#todayPending'),isToday&&S.drafts.length?`<button class="pend-bar" data-a="batchAll"><span class="num">${S.drafts.length}</span><b>条整理卡待确认<small>来自 ${new Set(S.drafts.map(d=>d.session_id)).size} 段对话 · 确认后安排提醒</small></b><span class="go">去确认 ${icon('chr')}</span></button>`:'');
  function row(i,late=false){
    const part=eventTimeOn(i,date), t=new Date(moment(i));
@@ -117,7 +127,6 @@ function renderToday(){
  $('#boardCourseLabel').textContent=isToday?'今日课程':'当日课程';
  $('#todayCourseSection').hidden=!S.options.homeCourse;
  $('#todayCourseCount').textContent=courses.length;
- updateMarkup($('#todayCoursesStrip'),courses.map(i=>entryButton(i,`${isToday&&i===next?`<span class="next-tag">${active?'进行中':'下一节'}</span>`:''}<div class="bar"></div><b>${esc(i.title)}</b><span>${esc([i.clock,i.endClock].filter(Boolean).join('–')||courseSlot(i))}</span><span>${esc(i.location)}</span>`,'cc-card '+accentClass(i)+(i===next?' next':''))).join('')||empty('当天没有课'));
  $('#todayHabitSection').hidden=S.options.habits===false;
  $('#habitProgress').textContent=`${checkedCount}/${habits.length}`;
  updateMarkup($('#todayHabitGrid'),habits.map(i=>`<button class="habit-btn ${checked(i)?'on':''}" data-a="${isToday?'toggle':'detail'}" data-id="${i.id}" aria-pressed="${checked(i)}"><span class="habit-ring">${icon('check')}</span><b>${esc(i.title)}</b><small>${streak(i,date)+' 天'}</small></button>`).join('')||`<div class="card empty-habit">${empty('还没有习惯记录')}</div>`);

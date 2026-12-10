@@ -247,10 +247,64 @@ public class DesignAudit extends Instrumentation {
             if(!directory.mkdirs()&&!directory.isDirectory())throw new IOException("Cannot create capture directory");
             Intent launch=getTargetContext().getPackageManager().getLaunchIntentForPackage(getTargetContext().getPackageName());
             launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            long launched=SystemClock.elapsedRealtime();
             Activity home=startActivitySync(launch);
             runOnMainSync(()->{app=findWeb(home.getWindow().getDecorView());frame=(FrameLayout)app.getParent();});
             ready(app,"typeof S!=='undefined'&&!!S.version");
             if(agenda!=null){
+                if(agenda.startsWith("workflow-")){
+                    result.putLong("launchToReadyMs",SystemClock.elapsedRealtime()-launched);
+                    if(agenda.equals("workflow-seed")){
+                        var path=getTargetContext().getDatabasePath("journal.db");
+                        try(var db=android.database.sqlite.SQLiteDatabase.openDatabase(path.toString(),null,android.database.sqlite.SQLiteDatabase.OPEN_READWRITE)){
+                            db.beginTransaction();
+                            try(var insert=db.compileStatement("INSERT INTO item(title,detail,category,kind,due,done,source,notified,version) VALUES(?, '模拟笔记','QA1221','note',0,0,0,0,1)")){
+                                db.delete("item","category=?",new String[]{"QA1221"});
+                                for(int i=0;i<4999;i++){insert.bindString(1,"QA1221-"+i);insert.executeInsert();}
+                                db.setTransactionSuccessful();
+                            }finally{db.endTransaction();}
+                        }
+                        js(app,"api('edit',{item:{kind:'task',category:'QA1221',title:'QA1221 测速',planDate:todayKey()}});refresh()");
+                    }else if(agenda.equals("workflow-bench")){
+                        result.putString("benchmark",js(app,asset("workflow-bench.js")));
+                    }else if(agenda.equals("workflow-edit")){
+                        result.putString("forms",js(app,asset("workflow-edit.js")));
+                    }else if(agenda.equals("workflow-draft")){
+                        js(app,"nav('chat');const id=S.items.find(i=>i.title==='QA1221 测速').id;openTarget(id,true);$('#input').value='草稿验收';$('#input').dispatchEvent(new Event('input'));");
+                    }else if(agenda.equals("workflow-share")){
+                        js(app,"nav('chat');if($('#input').value!=='草稿验收'||byId(replyTarget)?.title!=='QA1221 测速')throw Error('draft recovery '+JSON.stringify([Device.composerDraft(),$('#input').value,replyTarget,byId(replyTarget)?.title]))");
+                        Intent textShare=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"班群通知")
+                            .setPackage(getTargetContext().getPackageName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        getTargetContext().startActivity(textShare);
+                        ready(app,"tab==='chat' && $('#input').value==='草稿验收\\n班群通知' && !!replyTarget");
+                        var resolver=getTargetContext().getContentResolver();
+                        var values=new android.content.ContentValues();values.put("_display_name","QA1221.png");values.put("mime_type","image/png");
+                        var uri=resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values);
+                        try{
+                            try(var out=resolver.openOutputStream(uri)){
+                                Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,out);
+                            }
+                            Intent photo=new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM,uri)
+                                .setPackage(getTargetContext().getPackageName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            photo.setClipData(android.content.ClipData.newRawUri("photo",uri));
+                            getTargetContext().startActivity(photo);
+                            ready(app,"tab==='chat' && S.file==='QA1221.png' && $('#input').value.includes('班群通知')");
+                        }finally{resolver.delete(uri,null,null);}
+                        result.putString("share","text merged and image staged; manual send pending");
+                    }else if(agenda.equals("workflow-send")){
+                        js(app,"nav('chat');if(!replyTarget||S.file!=='QA1221.png'||!$('#input').value.includes('班群通知'))throw Error('attachment recovery')");
+                        String photoUri;
+                        try(var db=android.database.sqlite.SQLiteDatabase.openDatabase(getTargetContext().getDatabasePath("journal.db").getPath(),null,android.database.sqlite.SQLiteDatabase.OPEN_READONLY)){
+                            photoUri=android.database.DatabaseUtils.stringForQuery(db,"SELECT uri FROM composer",null);
+                        }
+                        try(var in=getTargetContext().getContentResolver().openInputStream(android.net.Uri.parse(photoUri))){
+                            if(android.graphics.BitmapFactory.decodeStream(in).getWidth()!=8)throw new IOException("lost shared image");
+                        }
+                        js(app,"action('unfile');send();const draft=JSON.parse(Device.composerDraft());if(draft.text||draft.target||$('#input').value)throw Error('draft after send')");
+                        result.putString("sent","copied image survived source removal and restart; sent text cleared draft");
+                    }else throw new IOException("unknown workflow");
+                    finish(Activity.RESULT_OK,result);return;
+                }
                 if(agenda.equals("swipe-upgrade-seed") || agenda.equals("swipe-upgrade-check")){
                     if(agenda.equals("swipe-upgrade-seed")){
                         ready(app,"S.version==='1.2.19'&&S.build===32");

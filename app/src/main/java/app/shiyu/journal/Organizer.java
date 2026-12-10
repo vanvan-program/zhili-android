@@ -176,15 +176,15 @@ final class Organizer {
         for(int n=0;n<days.length();n++)if(days.optString(n).equals(today))return true;
         return false;
     }
-    void toggle(long id)throws Exception{
-        Ledger.Item i=db.get(id);if(i==null)return;
+    Ledger.Item toggle(long id)throws Exception{
+        Ledger.Item i=db.get(id);if(i==null)return null;
         if(i.kind.equals("habit")){
             JSONObject m=object(i.metadata);JSONArray days=m.optJSONArray("logs");if(days==null)days=new JSONArray();
             String today=LocalDate.now().toString();boolean has=false;
             for(int j=0;j<days.length();j++)if(days.optString(j).equals(today)){days.remove(j);has=true;break;}
             if(!has)days.put(today);i.metadata=m.put("logs",days).toString();
         }else i.done=!i.done;
-        db.save(i);Bells.sync(app,i);
+        db.save(i);Bells.sync(app,i);return i;
     }
     void snooze(long id,int minutes)throws Exception{
         Ledger.Item i=db.get(id);if(i==null||i.done)return;i.due=System.currentTimeMillis()+minutes*60000L;

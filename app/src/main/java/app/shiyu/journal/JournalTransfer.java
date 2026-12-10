@@ -221,6 +221,7 @@ final class JournalTransfer {
                         while(c.moveToNext())insert(db,table.getKey(),values(c,table.getKey()));
                     }
                     db.execSQL("UPDATE chat_state SET active=?",new Object[]{DatabaseUtils.longForQuery(data.stage,"SELECT active FROM chat_state",null)});
+                    db.execSQL("UPDATE composer SET target=0");
                     db.execSQL("UPDATE msg SET state='上次整理被中断' WHERE state='pending'");
                     db.execSQL("INSERT OR REPLACE INTO transfer_pending VALUES(1,?)",new Object[]{redo.getName()});
                     db.setTransactionSuccessful();

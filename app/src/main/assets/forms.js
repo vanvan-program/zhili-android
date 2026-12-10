@@ -6,6 +6,37 @@ const area=(name,value,lines=3)=>`<textarea class="form-textarea" name="${name}"
 const saveButton=t=>`<button type="submit" class="primary-btn">${esc(t)}</button>`;
 const checkline=(name,label,checked)=>`<label class="selectline"><input name="${name}" type="checkbox" ${checked?'checked':''}>${esc(label)}</label>`;
 const group=(a,b)=>`<div class="grid2">${a}${b}</div>`;
+function checklistRow(text='',original=''){
+ return '<div class="check-edit-row" data-original="'+original+'">'+field('子项',area('checkText',text,1))+
+   '<div class="actions">'+['上移','下移','移除'].map((label,n)=>'<button type="button" class="tool-chip" data-check-action="'+['up','down','remove'][n]+'">'+label+'</button>').join('')+'</div></div>';
+}
+function checklistFields(i){
+ const rows=(i.checks||[]).map((c,n)=>checklistRow(c.text,n)).join('');
+ return '<fieldset class="check-edit"><legend>清单子项</legend><div class="check-rows">'+(rows||checklistRow())+'</div><button type="button" class="secondary" data-check-action="add">添加子项</button></fieldset>';
+}
+function editedChecks(original){
+ const checks=[];
+ for(const row of sheet.querySelectorAll('.check-edit-row')){
+   const lines=row.querySelector('textarea').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+   const old=row.dataset.original===''?null:original[Number(row.dataset.original)];
+   lines.forEach((text,index)=>{
+     const previous=index===0?old:null;
+     checks.push({...previous,id:previous?.id||Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(16).padStart(8,'0')).join(''),text,done:!!previous?.done});
+   });
+ }
+ return checks;
+}
+function editCheckRows(event){
+ const button=event.target.closest('[data-check-action]');
+ if(!button)return;
+ const rows=button.closest('fieldset').querySelector('.check-rows'),row=button.closest('.check-edit-row');
+ switch(button.dataset.checkAction){
+   case 'add':rows.insertAdjacentHTML('beforeend',checklistRow());rows.lastElementChild.querySelector('textarea').focus();break;
+   case 'remove':row.remove();break;
+   case 'up':if(row.previousElementSibling)rows.insertBefore(row,row.previousElementSibling);break;
+   case 'down':if(row.nextElementSibling)rows.insertBefore(row.nextElementSibling,row);break;
+ }
+}
 function extras(i,kind){
  const at=field('开始时间',input('startAt',i.startAt||'', 'datetime-local','step="any"'));
  const end=field('结束时间',input('endAt',i.endAt||'','datetime-local','step="any"'));
@@ -17,7 +48,7 @@ function extras(i,kind){
  const deadline=(i.startAt&&i.endAt?at:'')+field('截止时间',input('endAt',i.endAt||i.startAt||'','datetime-local','step="any"'))+field('仅指定截止日期',date);
  if(kind==='task')return deadline+field('优先级',select('priority',{普通:'普通',高:'高',低:'低'},i.priority||'普通'))+reminder;
  if(kind==='event')return at+end+field('仅指定日期',date)+reminder;
- if(kind==='checklist')return field('清单子项（每行一项）',area('checks',(i.checks||[]).map(c=>c.text).join('\n'),4))+deadline+reminder;
+ if(kind==='checklist')return checklistFields(i)+deadline+reminder;
  return reminder;
 }
 function editor(i,draft=0){
@@ -35,10 +66,11 @@ function editor(i,draft=0){
  if(item.endAt||item.startAt)delete item.planDate;
  if(item.periodEnd<item.period||item.lastWeek<item.firstWeek)throw Error('结束节次或结束周不能早于起始值');
  item.due=f.get('due')?(i.due&&local(i.due)===f.get('due')?i.due:Date.parse(f.get('due'))):0;
- if(f.has('checks'))item.checks=f.get('checks').split('\n').map(s=>s.trim()).filter(Boolean).map(t=>({text:t,done:(i.checks||[]).some(c=>c.text===t&&c.done)}));
+ if(item.kind==='checklist')item.checks=editedChecks(i.checks||[]);
  mutate('edit',{item,draft},draft?'已更新待确认卡片':'已保存');closeSheet();
  });
  sheet.querySelector('[name=kind]').addEventListener('change',e=>$('#extras').innerHTML=extras(i,e.target.value));
+ $('#extras').addEventListener('click',editCheckRows);
  $('#extras').addEventListener('input',({target})=>{
    if(!target.value)return;
    const controls=target.form.elements;
@@ -201,7 +233,21 @@ function exportDialog(defaultFormat){
  const checks=i=>(i.checks||[]).map(c=>`- [${c.done?'x':' '}] ${c.text}`).join('\n');
  const cell=v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
  const sources=format==='md'?new Map(api('exportSources',{category}).map(m=>[m.id,m.body])):null;
- const text=format==='md'?'# 智理归档\n\n'+items.map(i=>`## ${i.title}\n\n${kinds[i.kind]} · ${i.category} · ${i.done?'已完成':'已记录'}\n\n${(i.tags||[]).map(t=>'#'+t).join(' ')}\n\n${i.detail}\n${checks(i)}${i.due?'\n提醒 '+local(i.due):''}${i.source?'\n\n原话：'+(sources.get(i.source)||''):''}`).join('\n\n'):'\uFEFF'+[['标题','类型','分类','正文','提醒','完成','标签','清单','来源消息'],...items.map(i=>[i.title,kinds[i.kind],i.category,i.detail,i.due?local(i.due):'',i.done?'是':'否',(i.tags||[]).join(' '),checks(i),i.source||''])].map(r=>r.map(cell).join(',')).join('\r\n');
+ let text;
+ if(format==='md'){
+   const entries=items.map(i=>{
+     const timing=itemTimes(i).map(([label,value])=>label+' '+value).join('\n');
+     return ['## '+i.title,kinds[i.kind]+' · '+i.category+' · '+(i.done?'已完成':'已记录'),
+       (i.tags||[]).map(t=>'#'+t).join(' '),i.detail,checks(i),timing,i.source?'原话：'+(sources.get(i.source)||''):''].filter(Boolean).join('\n\n');
+   });
+   text='# 智理归档\n\n'+entries.join('\n\n');
+ }else{
+   const columns=['标题','类型','分类','正文','提醒','完成','标签','清单','来源消息','截止','开始','结束','仅日期'];
+   const rows=items.map(i=>[i.title,kinds[i.kind],i.category,i.detail,i.due?local(i.due):'',i.done?'是':'否',
+     (i.tags||[]).join(' '),checks(i),i.source||'',['task','checklist'].includes(i.kind)?plannedTime(i)||i.planDate||'':'',
+     i.startAt||'',i.endAt||'',i.planDate||'']);
+   text='\uFEFF'+[columns,...rows].map(r=>r.map(cell).join(',')).join('\r\n');
+ }
  api('export',{format,text});closeSheet();
  });
 }

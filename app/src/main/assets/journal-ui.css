@@ -585,3 +585,7 @@
 .agenda-filter-group > div { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:10px; }
 .agenda-filter-group .selectline { margin:0; min-height:44px; overflow-wrap:anywhere; }
 .agenda-filter-group input { flex-shrink:0; }
+
+.check-edit { min-width: 0; border: 0; margin: 0; padding: 0; }
+.check-edit-row { margin-block: .5rem; }
+.check-edit-row .actions { margin-block: .25rem .5rem; }

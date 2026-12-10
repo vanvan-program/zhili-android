@@ -117,7 +117,21 @@ function refresh(){try{
    }
  }
 }catch(e){notify(e.message)}}
-function mutate(op,p,message){api(op,p);refresh();if(message)notify(message)}
+function mutate(op,p,message){
+ if(op==='toggle'){
+   const change=api(op,{...p,revision:S.itemRevision});
+   if(change?.item && change.revision===S.itemRevision+1 && byId(p.id)){
+     const item=change.item,items=S.items.filter(row=>row.id!==item.id);
+     // Match the persisted ordering: open first, then reminder time, then descending ID.
+     const compare=(a,b)=>Number(a.done)-Number(b.done)||Number(!a.due)-Number(!b.due)||a.due-b.due||b.id-a.id;
+     const index=items.findIndex(row=>compare(item,row)<0);
+     items.splice(index<0?items.length:index,0,item);
+     S={...S,itemRevision:change.revision,items};
+     draw();
+   }else refresh();
+ }else{api(op,p);refresh();}
+ if(message)notify(message);
+}
 function nav(t){
  if(t!=='settings'||tab!=='settings')settingsSection='';
  const previous=tab;
@@ -157,7 +171,7 @@ sheet.addEventListener('close',()=>{
  }
 });
 function goBack(){if(closeChoice())return true;if(sheet.open){closeSheet();return true}if(tab==='settings'&&settingsSection){openSettingsSection('');return true}if(tab==='today'&&boardDateKey){selectBoardDate(day());return true}if(tab!=='today'){nav('today');return true}return false}
-function openTarget(id,chat){if(chat)currentChat();refresh();if(chat){replyTarget=id;nav('chat');$('#input').focus()}else if(byId(id))detail(id)}
+function openTarget(id,chat){if(chat)currentChat();refresh();if(chat){if(id){replyTarget=id;saveComposer();}nav('chat');$('#input').focus()}else if(byId(id))detail(id)}
 function source(mid){
  closeSheet();
  const index=S.messages.findIndex(m=>m.id===Number(mid));
@@ -174,7 +188,7 @@ function send(batch=false){const input=$('#input');let body=input.value.trim();
  const previousSession=S.currentSession;
  currentChat();
  if(!body&&!S.file)throw Error('请输入要整理的内容');if(replyTarget&&byId(replyTarget))body=`关于事项 #${replyTarget}「${byId(replyTarget).title}」：${body}`;
- batchRequested=batch||!!S.file;api('send',{body,batch});input.value='';resizeComposer();input.blur();replyTarget=0;refresh();main.scrollTop=main.scrollHeight;
+ batchRequested=batch||!!S.file;api('send',{body,batch,composer:true});input.value='';resizeComposer();input.blur();replyTarget=0;refresh();main.scrollTop=main.scrollHeight;
  if(S.currentSession!==previousSession)notify("已自动开始新会话，之前的消息可在历史会话查看");
 }
 function batchPanel(all=false){
@@ -240,11 +254,11 @@ function action(act,id=''){
  case 'cat':cat=id;draw();break;
  case 'tag':tag=id;draw();break;
  case 'type':type=id;draw();break;
- case 'ask':if(!S.text.active)throw Error('请先在设置中接入文本模型');currentChat();refresh();nav('chat');$('#input').value=terms?'帮我在归档中查找：'+terms:'帮我在归档中查找：';$('#input').focus();break;
+ case 'ask':if(!S.text.active)throw Error('请先在设置中接入文本模型');currentChat();refresh();nav('chat');$('#input').value=terms?'帮我在归档中查找：'+terms:'帮我在归档中查找：';saveComposer();$('#input').focus();break;
  case 'earlier':showEarlier();break;
  case 'latestChat':chatThrough=null;chatLimit=50;refresh();main.scrollTop=main.scrollHeight;break;
  case 'moreArchive':appendArchivePage();break;
- case 'example':if(!$('#input').value)$('#input').value='明天下午三点提醒我交实验报告';resizeComposer();$('#input').focus();break;
+ case 'example':if(!$('#input').value)$('#input').value='明天下午三点提醒我交实验报告';saveComposer();resizeComposer();$('#input').focus();break;
  case 'send':send();break;
  case 'stop':batchRequested=false;mutate('stop',{id:Number(id)});break;
  case 'retry':chatThrough=null;mutate('send',{retry:Number(id)});break;
@@ -260,7 +274,7 @@ function action(act,id=''){
  case 'unfile':mutate('unfile');break;
  case 'replaceFile':api('replaceFile',{id:Number(id)});break;
  case 'sourceFile':api('sourceFile',{id:Number(id)});break;
- case 'unreply':replyTarget=0;draw();break;
+ case 'unreply':replyTarget=0;saveComposer();draw();break;
  case 'source':source(id);break;
  default:if(!viewAction(act,id))formAction(act,id);
  }}
@@ -277,7 +291,16 @@ function resizeComposer(){
  input.style.height=Math.min(input.scrollHeight,112)+'px';
  $('#chatSuggestions').hidden=!!input.value||S.busy||S.session!==S.currentSession;
 }
-$('#input').addEventListener('input',resizeComposer);
+function saveComposer(){Device.saveComposer($('#input').value,replyTarget);}
+function restoreComposer(){
+ const draft=JSON.parse(Device.composerDraft());
+ const input=$('#input');if(input.value!==draft.text)input.value=draft.text;
+ replyTarget=draft.target;resizeComposer();
+}
+function openSharedComposer(){
+ closeSheet();currentChat();restoreComposer();refresh();nav('chat');$('#input').focus();
+}
+$('#input').addEventListener('input',()=>{resizeComposer();saveComposer();});
 for(const page of document.querySelectorAll('.view:not(.chat-view)')){
  page.addEventListener('scroll',()=>page.classList.toggle('scrolled',page.scrollTop>16),{passive:true});
 }
@@ -290,7 +313,7 @@ sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundin
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>draw());
 setInterval(()=>{
  if(document.hidden||sheet.open)return;
- if(tab==='today')refresh();
+ if(tab==='today')tickToday();
  else if(tab==='course'&&calendarMode==='tasks'&&$('#taskDates').dataset.today!==todayKey())renderRangeTasks();
  else if(tab==='course'&&calendarMode!=='tasks'&&$('#agendaReturnLabel').dataset.today!==todayKey())renderCalendar();
 },60000);

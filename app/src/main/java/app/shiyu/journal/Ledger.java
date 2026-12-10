@@ -67,7 +67,7 @@ final class Ledger extends SQLiteOpenHelper {
         }
     }
     record Message(long id, String role, String body, String state, long at) {}
-    Ledger(Context ctx) { super(ctx,"journal.db",null,10);setWriteAheadLoggingEnabled(true); }
+    Ledger(Context ctx) { super(ctx,"journal.db",null,11);setWriteAheadLoggingEnabled(true); }
     @Override public void onConfigure(SQLiteDatabase db) {db.setForeignKeyConstraintsEnabled(true);}
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE msg(id INTEGER PRIMARY KEY AUTOINCREMENT,role TEXT NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL,at INTEGER NOT NULL)");
@@ -81,6 +81,7 @@ final class Ledger extends SQLiteOpenHelper {
         addArchiveAnswerColumn(db);
         addPortableSchema(db);
         addSessions(db);
+        addComposer(db);
     }
     private static void addLookupIndexes(SQLiteDatabase db){
         db.execSQL("CREATE INDEX item_alarm ON item(done,due)");
@@ -157,6 +158,30 @@ final class Ledger extends SQLiteOpenHelper {
         }
         if(oldVersion<9)addPortableSchema(db);
         if(oldVersion<10)addSessions(db);
+        if(oldVersion<11)addComposer(db);
+    }
+    private static void addComposer(SQLiteDatabase db){
+        db.execSQL("CREATE TABLE composer(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL DEFAULT '',target INTEGER NOT NULL DEFAULT 0,uri TEXT NOT NULL DEFAULT '',mime TEXT NOT NULL DEFAULT '',name TEXT NOT NULL DEFAULT '',last_share TEXT NOT NULL DEFAULT '')");
+        db.execSQL("INSERT INTO composer(id) VALUES(1)");
+    }
+    record Composer(String body,long target,String uri,String mime,String name) {}
+    Composer composer(){
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT body,target,uri,mime,name FROM composer WHERE id=1",null)){
+            if(!c.moveToFirst())throw new IllegalStateException("无法读取输入草稿");
+            return new Composer(c.getString(0),c.getLong(1),c.getString(2),c.getString(3),c.getString(4));
+        }
+    }
+    void setComposerText(String text,long target){
+        getWritableDatabase().execSQL("UPDATE composer SET body=?,target=? WHERE id=1",new Object[]{text,target});
+    }
+    void setComposerFile(String uri,String mime,String name){
+        getWritableDatabase().execSQL("UPDATE composer SET uri=?,mime=?,name=? WHERE id=1",new Object[]{uri,mime,name});
+    }
+    void appendShare(String token,JSONObject share){
+        String text=share.optString("text"),uri=share.optString("uri");
+        getWritableDatabase().execSQL("UPDATE composer SET body=CASE WHEN ?='' THEN body WHEN body='' THEN ? ELSE body||char(10)||? END,"+
+            "uri=CASE WHEN ?='' THEN uri ELSE ? END,mime=CASE WHEN ?='' THEN mime ELSE ? END,name=CASE WHEN ?='' THEN name ELSE ? END,"+
+            "last_share=? WHERE id=1 AND last_share!=?",new Object[]{text,text,text,uri,uri,uri,share.optString("mime"),uri,share.optString("name"),token,token});
     }
     private static void addSessions(SQLiteDatabase db){
         db.execSQL("ALTER TABLE msg ADD COLUMN session_id INTEGER NOT NULL DEFAULT 1 CHECK(session_id>0)");

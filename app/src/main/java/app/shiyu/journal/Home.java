@@ -33,6 +33,7 @@ public class Home extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);app=(Shiyu)getApplication();
         if(saved!=null){pickedUri=saved.getString("uri","");pickedName=saved.getString("name","");pickedType=saved.getString("mime","");exportToken=saved.getString("exportToken");replacementMessage=saved.getLong("replacementMessage");replacementAt=saved.getLong("replacementAt");showMessage=saved.getLong("showMessage");}
+        loadComposerFile();
         FrameLayout frame=new FrameLayout(this);
         try{web=new WebView(this);}catch(RuntimeException unavailable){
             TextView help=new TextView(this);help.setPadding(44,100,44,44);help.setTextSize(18);
@@ -47,7 +48,7 @@ public class Home extends Activity {
         web.getSettings().setBlockNetworkLoads(true);web.getSettings().setDomStorageEnabled(false);
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
-            @Override public void onPageFinished(WebView w,String url){if(url.equals("file:///android_asset/index.html")){ready=true;refresh();route();showReplacement();}}
+            @Override public void onPageFinished(WebView w,String url){if(url.equals("file:///android_asset/index.html")){ready=true;js("restoreComposer()");refresh();route();showReplacement();}}
         });
         web.addJavascriptInterface(new Bridge(),"Device");web.loadUrl("file:///android_asset/index.html");
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0,this::back);
@@ -58,7 +59,37 @@ public class Home extends Activity {
         if(ready && showMessage>0){js("source("+showMessage+")");showMessage=0;}
     }
     void refresh(){js("refresh()");}
+    private void loadComposerFile(){
+        Ledger.Composer draft=app.db.composer();
+        pickedUri=draft.uri();pickedType=draft.mime();pickedName=draft.name();
+    }
+    private void rememberFile(){app.db.setComposerFile(pickedUri,pickedType,pickedName);}
+    private void openShare(String token){
+        if(!token.matches("[0-9a-f-]{36}"))return;
+        SharedPreferences inbox=getSharedPreferences("incoming-shares",MODE_PRIVATE);
+        String raw=inbox.getString(token,null);
+        setIntent(new Intent());
+        if(raw==null)return;
+        try{
+            JSONObject share=new JSONObject(raw);
+            Runnable accept=()->{
+                app.db.appendShare(token,share);
+                loadComposerFile();
+                inbox.edit().remove(token).apply();
+                js("openSharedComposer()");
+            };
+            if(share.has("uri")&&!pickedUri.isEmpty()){
+                // Keep the receipt on the intent until the user decides, including during rotation.
+                setIntent(new Intent().putExtra("incomingShare",token));
+                new AlertDialog.Builder(this).setMessage("用分享的图片替换输入框中的附件？")
+                    .setPositiveButton("替换",(dialog,which)->{setIntent(new Intent());accept.run();})
+                    .setNegativeButton("保留原附件",(dialog,which)->{setIntent(new Intent());inbox.edit().remove(token).apply();})
+                    .setOnCancelListener(dialog->{setIntent(new Intent());inbox.edit().remove(token).apply();}).show();
+            }else accept.run();
+        }catch(JSONException e){inbox.edit().remove(token).apply();toast("无法读取分享内容");}
+    }
     void route(){Intent i=getIntent();if(!ready||i==null)return;
+        String share=i.getStringExtra("incomingShare");if(share!=null){openShare(share);return;}
         String widgetRoute=i.getStringExtra("widgetRoute");
         if(widgetRoute!=null){
             setIntent(new Intent());
@@ -82,6 +113,7 @@ public class Home extends Activity {
     @Override public void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);route();}
     @Override public void onResume(){super.onResume();
         if(!PhoneCalendar.INSTANCE.allowed(this) && app.org.options().optBoolean("modelCalendar"))setCalendarSharing(false);
+        if(ready){loadComposerFile();js("restoreComposer()");}
         app.updates.resumed(this);app.observer=this::refresh;app.refreshAlarms();if(app.timetable!=null)app.timetable.changed();refresh();}
     @Override public void onPause(){app.updates.paused(this);app.observer=null;super.onPause();}
     void back(){if(!ready){finish();return;}web.evaluateJavascript("goBack()",v->{if(!"true".equals(v))finish();});}
@@ -89,6 +121,13 @@ public class Home extends Activity {
     @Override public void onDestroy(){ready=false;archiveWorker.shutdownNow();profileWorker.shutdownNow();if(web!=null){web.removeJavascriptInterface("Device");web.destroy();}super.onDestroy();}
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     final class Bridge {
+        @JavascriptInterface public String composerDraft()throws JSONException{
+            Ledger.Composer draft=app.db.composer();
+            return new JSONObject().put("text",draft.body()).put("target",draft.target()).toString();
+        }
+        @JavascriptInterface public void saveComposer(String text,long target){
+            app.db.setComposerText(text,target);
+        }
         @JavascriptInterface public void searchHistory(int request,String term,long before){
             archiveWorker.execute(()->{
                 JSONObject result=new JSONObject();
@@ -218,7 +257,7 @@ public class Home extends Activity {
                 long retry=p.optLong("retry");String body=retry>0?app.db.source(retry):p.optString("body").trim();
                 if(body.isEmpty()&&pickedUri.isEmpty())throw new IllegalArgumentException("请输入内容");
                 if(body.isEmpty())body="整理附件："+pickedName;
-                app.send(body,retry,retry==0?pickedUri:"",pickedType,pickedName,p.optBoolean("batch"));
+                app.send(body,retry,retry==0?pickedUri:"",pickedType,pickedName,p.optBoolean("batch"),p.optBoolean("composer"));
                 if(retry==0){
                     pickedUri="";pickedName="";pickedType="";
                     getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(web.getWindowToken(),0);
@@ -231,7 +270,15 @@ public class Home extends Activity {
             case "removeUnusedCategory":o.removeUnusedCategory(p.getString("name"));break;
             case "category":o.category(p.optString("old"),p.getString("name").trim(),p.getString("color"),p.getInt("position"));break;
             case "reviewOptions":o.options(p.getJSONObject("options"));Bells.scheduleReview(this);break;
-            case "toggle":o.toggle(id);break;
+            case "toggle":{
+                Ledger.Item item=o.toggle(id);
+                if(item!=null && item.kind.equals("course"))app.timetable.changed();
+                BoardWidget.refresh(this);
+                long revision=android.database.DatabaseUtils.longForQuery(o.sql(),"SELECT value FROM archive_revision",null);
+                JSONObject change=new JSONObject().put("revision",revision);
+                if(item!=null && revision==p.optLong("revision",-1)+1)change.put("item",Organizer.json(item));
+                return change;
+            }
             case "remove":app.db.remove(id);Bells.cancel(this,id);break;
             case "options":{
                 JSONObject opts=p.getJSONObject("options");boolean semester=!opts.optString("semester").equals(o.options().optString("semester"));o.options(opts);
@@ -298,9 +345,9 @@ public class Home extends Activity {
             }
             case "webpage":{
                 Uri link=Uri.parse(p.getString("url").trim());if(!"https".equals(link.getScheme())||link.getHost()==null||link.getUserInfo()!=null)throw new IllegalArgumentException("请填写 HTTPS 网页地址");
-                pickedUri=link.toString();pickedName=link.getHost();pickedType="text/html";break;
+                pickedUri=link.toString();pickedName=link.getHost();pickedType="text/html";rememberFile();break;
             }
-            case "unfile":pickedName="";pickedUri="";pickedType="";break;
+            case "unfile":pickedName="";pickedUri="";pickedType="";rememberFile();break;
             case "sourceFile":{
                 JSONArray found=o.rows("SELECT uri,mime FROM attachment WHERE message=?",""+id);if(found.length()>0){
                     JSONObject f=found.getJSONObject(0);
@@ -330,7 +377,7 @@ public class Home extends Activity {
             getPreferences(0).edit().putBoolean("asked",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},8);
         }
-        if(op.equals("accept")||op.equals("edit")||op.equals("toggle")||op.equals("remove"))app.timetable.changed();
+        if(op.equals("accept")||op.equals("edit")||op.equals("remove"))app.timetable.changed();
         BoardWidget.refresh(this);return true;
     }
     private JSONArray widgetList() throws JSONException {
@@ -405,7 +452,7 @@ public class Home extends Activity {
                 if(c!=null && c.moveToFirst() && !c.isNull(0))name=c.getString(0);
             }
             if(req==REPLACE_FILE)replaceAttachment(target,at,uri.toString(),type,name);
-            else{pickedUri=uri.toString();pickedType=type;pickedName=name;refresh();}
+            else{pickedUri=uri.toString();pickedType=type;pickedName=name;rememberFile();refresh();}
         }catch(Exception e){toast("文件操作失败："+e.getMessage());}
     }
 }

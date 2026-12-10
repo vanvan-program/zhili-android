@@ -61,11 +61,36 @@ public class Shiyu extends app.shiyu.journal.ScheduleApplication {
         Bells.channel(this); timetable=new JournalTimetable(this);
         try{JournalTransfer.finishPending(this);}
         catch(Exception e){android.util.Log.e("Zhili","换机恢复尚未完成",e);restoring=true;}
+        worker.execute(this::cleanSharedImages);
         timetable.start();
         app.van.timetable.ai.NoticeAlarms.INSTANCE.onOpen(this);
     }
+    private void cleanSharedImages(){
+        java.io.File dir=new java.io.File(getFilesDir(),"shared-images");
+        java.io.File[] files=dir.listFiles();
+        if(files==null)return;
+        long cutoff=System.currentTimeMillis()-7L*24*60*60*1000;
+        java.util.Set<String> keep=new java.util.HashSet<>();
+        keep.add(db.composer().uri());
+        android.content.SharedPreferences inbox=getSharedPreferences("incoming-shares",0);
+        for(var entry:inbox.getAll().entrySet()){
+            JSONObject share=Organizer.object(String.valueOf(entry.getValue()));
+            if(share.optLong("received")<cutoff)inbox.edit().remove(entry.getKey()).apply();
+            else keep.add(share.optString("uri"));
+        }
+        try(android.database.Cursor rows=db.getReadableDatabase().rawQuery("SELECT uri FROM attachment WHERE uri LIKE ?",new String[]{"content://"+getPackageName()+".files/shared_images/%"})){
+            while(rows.moveToNext())keep.add(rows.getString(0));
+        }
+        for(java.io.File file:files){
+            if(file.isFile() && file.lastModified()<cutoff &&
+                !keep.contains(androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".files",file).toString()))file.delete();
+        }
+    }
     void changed(){ if(observer!=null) observer.run(); BoardWidget.refresh(this);}
-    synchronized void send(String body,long retry,String uri,String mime,String name,boolean organize) {
+    void send(String body,long retry,String uri,String mime,String name,boolean organize){
+        send(body,retry,uri,mime,name,organize,false);
+    }
+    synchronized void send(String body,long retry,String uri,String mime,String name,boolean organize,boolean fromComposer) {
         if(restoring)throw new IllegalStateException("请先完成换机恢复");
         if(current!=null)throw new IllegalStateException("上一条消息仍在整理");
         final long turn;
@@ -74,6 +99,10 @@ public class Shiyu extends app.shiyu.journal.ScheduleApplication {
         try{
             turn=retry!=0?retry:db.beginTurn(body,organize && body.equals("请批量整理近期对话中尚未归档、尚未生成待确认卡的事项。"));
             db.status(turn,"pending");
+            if(retry==0){
+                db.setComposerFile("","","");
+                if(fromComposer)db.setComposerText("",0);
+            }
             if(!uri.isEmpty())sql.execSQL("INSERT OR REPLACE INTO attachment VALUES(?,?,?,?)",new Object[]{turn,uri,mime,name});
             sql.setTransactionSuccessful();
         }finally{sql.endTransaction();}
