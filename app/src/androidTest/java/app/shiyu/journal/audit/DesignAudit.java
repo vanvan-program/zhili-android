@@ -1,5 +1,6 @@
 package app.shiyu.journal.audit;
 
+import app.shiyu.journal.MaintenanceAudit;
 import android.app.Activity;
 import app.shiyu.journal.WidgetAudit;
 import app.shiyu.journal.ArrangementAudit;
@@ -267,10 +268,17 @@ public class DesignAudit extends Instrumentation {
                         js(app,"api('edit',{item:{kind:'task',category:'QA1221',title:'QA1221 测速',planDate:todayKey()}});refresh()");
                     }else if(agenda.equals("workflow-bench")){
                         result.putString("benchmark",js(app,asset("workflow-bench.js")));
+                    }else if(agenda.equals("workflow-updates")){
+                        MaintenanceAudit.verifyUpdateRecovery(this,(app.shiyu.journal.Home)home);
+                        result.putString("updates","broken receipt cleared and missing package returned to available");
+                    }else if(agenda.equals("workflow-rollback")){
+                        MaintenanceAudit.verifyRestoreRollback((app.shiyu.journal.Home)home);
+                        result.putString("rollback","item count, revision and restore marker preserved after injected write failure");
                     }else if(agenda.equals("workflow-edit")){
                         result.putString("forms",js(app,asset("workflow-edit.js")));
                     }else if(agenda.equals("workflow-draft")){
                         js(app,"nav('chat');const id=S.items.find(i=>i.title==='QA1221 测速').id;openTarget(id,true);$('#input').value='草稿验收';$('#input').dispatchEvent(new Event('input'));");
+                        ready(app,"JSON.parse(Device.composerDraft()).text===\'草稿验收\'");
                     }else if(agenda.equals("workflow-share")){
                         js(app,"nav('chat');if($('#input').value!=='草稿验收'||byId(replyTarget)?.title!=='QA1221 测速')throw Error('draft recovery '+JSON.stringify([Device.composerDraft(),$('#input').value,replyTarget,byId(replyTarget)?.title]))");
                         Intent textShare=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,"班群通知")

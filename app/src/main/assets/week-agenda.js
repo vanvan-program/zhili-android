@@ -43,7 +43,7 @@ function agendaVisibility(filters=agendaFilters()){
 function weekJournal(dates,visible=agendaVisibility()){
  const days=dates.map(()=>[]);
  const first=dates[0].getTime(),limit=nextMidnight(dates[6]);
- for(const item of S.items){
+ for(const item of agendaItems(dates[0],dates[6])){
    if(item.kind==='course'||!visible(item))continue;
    const span=agendaSpan(item);
    if(!overlaps(span,first,limit))continue;
@@ -192,7 +192,7 @@ function renderWeekGrid(host,dates,board,buckets,mode){
  header.className='week-grid-row week-head';
  header.innerHTML='<span class="axis-caption">时间</span>'+days.map((_,n)=>{
    const d=dates[n],current=ymd(d)===today;
-   return `<button type="button" class="day-heading ${current?'current-day':''}" data-a="agendaDay" data-id="${n}" aria-label="${ymd(d)} ${weekdays[n]}，查看单日"><b>${weekdays[n]}</b><small>${d.getMonth()+1}/${d.getDate()}</small></button>`;
+   return `<button type="button" class="day-heading ${current?'current-day':''}" data-a="agendaDay" data-id="${esc(n)}" aria-label="${ymd(d)} ${weekdays[n]}，查看单日"><b>${weekdays[n]}</b><small>${d.getMonth()+1}/${d.getDate()}</small></button>`;
  }).join('');
  grid.append(header);
  if(content.some(c=>c.untimed.length)){

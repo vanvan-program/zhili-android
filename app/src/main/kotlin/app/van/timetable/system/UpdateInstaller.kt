@@ -197,7 +197,10 @@ object UpdateInstaller {
 
     private fun matchesRelease(context: Context, apk: File, version: String): Boolean {
         val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, 0) ?: return false
-        return info.packageName == context.packageName && info.versionName == version
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0)
+        fun code(pkg: PackageInfo): Long = if (Build.VERSION.SDK_INT >= 28) pkg.longVersionCode
+            else @Suppress("DEPRECATION") pkg.versionCode.toLong()
+        return info.packageName == context.packageName && info.versionName == version && code(info) > code(installed)
     }
 
     /**
@@ -224,9 +227,8 @@ object UpdateInstaller {
         val manager = context.packageManager
         val installed = runCatching { manager.getPackageInfo(context.packageName, signFlags()) }.getOrNull() ?: return false
         val archive = runCatching { manager.getPackageArchiveInfo(apk.absolutePath, signFlags()) }.getOrNull() ?: return false
-        val a = signerBytes(installed) ?: return false
-        val b = signerBytes(archive) ?: return false
-        return a.contentEquals(b)
+        val signers = signerDigests(installed)
+        return signers.isNotEmpty() && signers == signerDigests(archive)
     }
 
     private fun verifyFile(context: Context, file: File, asset: ApkAsset): Boolean =
@@ -261,12 +263,11 @@ object UpdateInstaller {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES
         else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
 
-    private fun signerBytes(info: PackageInfo): ByteArray? =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            info.signingInfo?.apkContentsSigners?.firstOrNull()?.toByteArray()
-        } else {
-            @Suppress("DEPRECATION") info.signatures?.firstOrNull()?.toByteArray()
-        }
+    private fun signerDigests(info: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners
+            else @Suppress("DEPRECATION") info.signatures
+        return signatures.orEmpty().map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).toHex() }.toSet()
+    }
 
     private fun describeDownloadError(error: Throwable): String =
         when (error) {

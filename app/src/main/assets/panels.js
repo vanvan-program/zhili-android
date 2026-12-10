@@ -25,7 +25,7 @@ function openSettingsSection(id){
  if(!previous)settingsScroll=view.scrollTop;
  settingsSection=id;draw();
  view.scrollTop=id?0:settingsScroll;
- const button=id?$('#settingsBack'):view.querySelector('[data-a=settingsSection][data-id="'+previous+'"]');
+ const button=id?$('#settingsBack'):view.querySelector('[data-a=settingsSection][data-id="'+CSS.escape(previous)+'"]');
  button?.focus({preventScroll:true});
 }
 function settings(){
@@ -34,12 +34,12 @@ function settings(){
  $('#settingsTitle').textContent=selected?.[1]||'设置';
  const group=(title,rows)=>title===selected?.[1]?'<div class="settings-card">'+rows.join('')+'</div>':'';
  const warning=S.exact===false?`<div class="warn-banner">${icon('alert')}<div class="tx"><b>准时提醒未授权</b>事项提醒可能延迟</div>${btn('去授权','exact')}</div>`:'';
- const profile=warning+`<div class="quick-cards"><button class="q-card" data-a="profile" data-id="text">${icon('cpu')}<small>AI 模型</small><b>${esc(S.text.configured?S.text.model:'本机速记')}</b><i>${S.text.active?'已启用':S.text.configured?'模型已停用':'未接入模型'}</i></button><button class="q-card" data-a="reviewOptions">${icon('review')}<small>晚间复盘</small><b>${o.review?'每天 '+esc(o.reviewTime||'21:30'):'未开启'}</b><i>${o.quiet?'免打扰 '+esc(o.quietStart||'23:00')+'–'+esc(o.quietEnd||'07:30'):'设置复盘提醒'}</i></button></div>`;
+ const profile=warning+`<div class="quick-cards"><button type="button" class="q-card" data-a="profile" data-id="text">${icon('cpu')}<small>AI 模型</small><b>${esc(S.text.configured?S.text.model:'本机速记')}</b><i>${S.text.active?'已启用':S.text.configured?'模型已停用':'未接入模型'}</i></button><button type="button" class="q-card" data-a="reviewOptions">${icon('review')}<small>晚间复盘</small><b>${o.review?'每天 '+esc(o.reviewTime||'21:30'):'未开启'}</b><i>${o.quiet?'免打扰 '+esc(o.quietStart||'23:00')+'–'+esc(o.quietEnd||'07:30'):'设置复盘提醒'}</i></button></div>`;
  if(!selected)return profile+'<div class="settings-card setting-directory">'+settingsGroups.map(([key,title,description])=>setting(title,description,'settingsSection',key,null,'›')).join('')+'</div>';
- return '<button id="settingsBack" class="link section-action" data-a="settingsSection" data-id="">‹ 返回设置</button>'+group('首页与日程',[
+ return '<button type="button" id="settingsBack" class="link section-action" data-a="settingsSection" data-id="">‹ 返回设置</button>'+group('首页与日程',[
    setting('首页显示今日课程','在「今日看板」中展示当天课程卡片与周次','switch','homeCourse',!!o.homeCourse),
    setting('导航栏显示「日程」','在底部查看课程、日程和待办截止时间','switch','navSchedule',o.navSchedule!==false),
-   '<div class="settings-item theme-row"><span class="setting-tile">'+icon('cal')+'</span><span class="setting-copy"><b>周行程的周末</b><span class="settings-sub">自适应时，周六或周日有安排就同时显示两天</span></span><div class="theme-options" role="group" aria-label="周末显示方式">'+[['show','显示'],['hide','隐藏'],['auto','自适应']].map(([value,label])=>'<button type="button" data-a="weekendDisplay" data-id="'+value+'" aria-pressed="'+((o.weekendDisplay||'show')===value)+'">'+label+'</button>').join('')+'</div></div>',
+   '<div class="settings-item theme-row"><span class="setting-tile">'+icon('cal')+'</span><span class="setting-copy"><b>周行程的周末</b><span class="settings-sub">自适应时，周六或周日有安排就同时显示两天</span></span><div class="theme-options" role="group" aria-label="周末显示方式">'+[['show','显示'],['hide','隐藏'],['auto','自适应']].map(([value,label])=>'<button type="button" data-a="weekendDisplay" data-id="'+esc(value)+'" aria-pressed="'+((o.weekendDisplay||'show')===value)+'">'+label+'</button>').join('')+'</div></div>',
    setting('周行程与单日的显示内容','按类型、归档分类或标题关键词隐藏事项','agendaFilter','',null,'自定义 ›'),
    setting('打开日程','查看本周或单日安排','nav','course',null,'打开 ›'),
    setting('课程工具','课程列表、导入、调停课和作息','scheduleTools','',null,'打开 ›'),
@@ -59,7 +59,7 @@ function settings(){
    setting('准时提醒','查看系统精确闹钟权限','exact','',null,S.exact?'已允许 ›':'去授权 ›'),
    setting('现在复盘','查看待处理事项，安排明天','reviewPanel','',null,'查看 ›')
  ])+group('外观与桌面小组件',[
-   '<div class="settings-item theme-row"><span class="setting-tile">'+icon('moon')+'</span><b>界面外观</b><div class="theme-options" role="group" aria-label="界面外观">'+[['light','浅色'],['dark','深色'],['system','系统']].map(([key,label])=>'<button data-a="setTheme" data-id="'+key+'" aria-pressed="'+((o.theme||'system')===key)+'">'+label+'</button>').join('')+'</div></div>',
+   '<div class="settings-item theme-row"><span class="setting-tile">'+icon('moon')+'</span><b>界面外观</b><div class="theme-options" role="group" aria-label="界面外观">'+[['light','浅色'],['dark','深色'],['system','系统']].map(([key,label])=>'<button type="button" data-a="setTheme" data-id="'+esc(key)+'" aria-pressed="'+((o.theme||'system')===key)+'">'+label+'</button>').join('')+'</div></div>',
    setting('桌面小组件','添加事项、习惯、快捷记录和课表组件','widget','',null,'选择 ›')
  ])+group('数据备份与导出',[
    setting('换机备份','将对话、归档、打卡和课表保存为本地 `.zip` 文件','backupAll','',null,'备份 ›',true),
@@ -105,32 +105,32 @@ function updatePanel(readState=()=>api('updateState')){
    +'<button type="button" class="primary-btn" id="applyUpdate" hidden></button>');
  const form=$('#sheetForm'),message=$('#updateMessage'),notes=$('#releaseNotes');
  const check=$('#checkUpdate'),apply=$('#applyUpdate');
- let timer,phase,shownNotes;
- function render(){
-   clearTimeout(timer);
+ let phase,shownNotes;
+ function render(s=readState()){
    if(!sheet.open||!message.isConnected)return;
-   const s=readState();phase=s.phase;
-   const working=['checking','downloading','queued','permission'].includes(phase);
+   phase=s.phase;
+   const working=['checking','downloading','queued','permission','verifying'].includes(phase);
    form.elements.query.disabled=working;form.elements.download.disabled=working;
-   check.disabled=working;apply.hidden=phase!=='available'&&phase!=='ready';
-   apply.textContent=phase==='ready'?'继续安装':'立即更新';
+   check.disabled=working;apply.hidden=!['available','ready','downloading'].includes(phase);
+   apply.textContent=phase==='downloading'?'取消下载':phase==='ready'?'继续安装':'立即更新';
    const text=s.message||('当前版本 '+S.version+'。点「检查更新」查询最新正式版。');
    if(message.textContent!==text)message.textContent=text;
-   notes.querySelector('.document-label').textContent=s.version?'正式版 '+s.version+' 更新公告':'更新公告';
+   notes.querySelector('.document-label').textContent=s.version?'正式版 '+s.version+' 更新公告'+(s.source?'（'+s.source+'）':''):'更新公告';
    if(shownNotes!==s.notes){
      shownNotes=s.notes;
      notes.querySelector('.document-body').innerHTML=markdownDocument(s.notes);
    }
    notes.hidden=!s.notes?.trim();
    syncSheetChoices();
-   if(working)timer=setTimeout(render,500);
+
  }
  form.elements.query.onchange=form.elements.download.onchange=()=>{
    api('updateSources',{query:form.elements.query.value,download:form.elements.download.value});render();
  };
  check.onclick=()=>{api('checkUpdate');render();};
- apply.onclick=()=>{try{api(phase==='ready'?'installUpdate':'downloadUpdate');render();}catch(e){notify(e.message);}};
- render();
+ apply.onclick=()=>{try{api(phase==='downloading'?'cancelDownload':phase==='ready'?'installUpdate':'downloadUpdate');render();}catch(e){notify(e.message);}};
+ window.onUpdateProgress=raw=>render(JSON.parse(raw));
+ render(initial);
 }
 function viewAction(act,id){
  switch(act){
@@ -155,18 +155,20 @@ function viewAction(act,id){
  case 'day':selectedWeekday=Number(id);renderCalendar();break;
  case 'agendaFilter':editAgendaFilter();break;
  case 'weekendDisplay':prefs({weekendDisplay:id});break;
- case 'weekCluster':openWeekCluster(JSON.parse(id));break;
+ case 'weekCluster':{
+   try{const cluster=JSON.parse(id);if(!Array.isArray(cluster?.ids))throw Error();openWeekCluster(cluster);}
+   catch{notify('无法打开该日程分组');}break;
+ }
  case 'collision':modal('同节次课程',id.split(',').map(n=>{const i=byId(n);return setting(i.title,courseSlot(i),'detail',i.id,null,'查看 ›')}).join(''));break;
  case 'paste':
    modal('📋 粘贴外部 AI / 微信聊天记录',field('支持豆包 / DeepSeek / ChatGPT / 微信群通知',area('external','',2)),saveButton('✨ AI 智能解析并批量整理'),f=>{
      const pasted=f.get('external').trim();
      if(!pasted)throw Error('请先粘贴聊天记录');
-     if($('#input').value.trim())throw Error('请先处理输入框中尚未发送的内容');
-     $('#input').value=pasted;send(true);closeSheet();
+     sendText(pasted,true);
    });break;
  case 'image':closeSheet();api('file',{kind:'image'});break;
  case 'filters':{
-   const tags=Array.from(new Set(S.items.flatMap(i=>i.tags||[])));
+   const tags=api('archiveTags');
    const options=values=>Object.fromEntries([['','全部'],...values.map(x=>[x,'#'+x])]);
    modal('筛选归档',field('内容类型',select('kind',{'':'全部',...kinds},type))+field('标签',select('tag',options(tags),tag)),btn('手动新建记录','manual','','secondary')+saveButton('应用筛选'),f=>{type=f.get('kind');tag=f.get('tag');closeSheet();draw()});break;
  }
@@ -177,7 +179,7 @@ function viewAction(act,id){
    mutate('edit',{item:{...i,checks:i.checks.map((c,n)=>n===index?{...c,done:!c.done}:c)}});break;
  }
  case 'calendarItems':{
-   const events=S.items.filter(i=>i.kind==='event'&&moment(i));
+   const events=api('calendarItems').filter(i=>moment(i));
    modal('添加到系统日历',events.length?events.map(i=>setting(i.title,timeLabel(i),'calendar',i.id,null,'添加 ›')).join(''):empty('暂无设定了日期的日程'));break;
  }
  case 'about':modal('关于智理 AI',`<div class="about-brand"><img src="brand.png" alt=""><strong>智理 v${esc(S.version)}</strong></div>${markdownDocument('对话与归档保存在**此设备**。启用模型后，近期对话、相关记录和选定附件会发送给所配置的服务商。')}`,btn('完成','close','','primary-btn'));break;
@@ -214,7 +216,7 @@ function widgetGallery(){
  const pct=tasks.length?Math.round(100*tasks.filter(i=>i.done).length/tasks.length):0;
  const progress=habits.filter(habitDone).length+'/'+habits.length;
  const shortDate=day().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'short'});
- const taskLines=(items,showTime=false)=>items.map(i=>`<button class="w-todo-line bare ${i.done?'finished':''}" data-a="widgetToggle" data-id="${i.id}"><span>${i.done?'☑️':'⬜'}</span><span class="w-line-title">${esc(i.title)}</span>${showTime?`<small class="w-muted">${esc(timeLabel(i))}</small>`:''}</button>`).join('')||'<div class="w-muted">今天暂无待办</div>';
+ const taskLines=(items,showTime=false)=>items.map(i=>`<button type="button" class="w-todo-line bare ${i.done?'finished':''}" data-a="widgetToggle" data-id="${esc(i.id)}"><span>${i.done?'☑️':'⬜'}</span><span class="w-line-title">${esc(i.title)}</span>${showTime?`<small class="w-muted">${esc(timeLabel(i))}</small>`:''}</button>`).join('')||'<div class="w-muted">今天暂无待办</div>';
  const card=(inner,cls='')=>`<div class="w-card skin-${widgetSkin} ${cls}">${inner}</div>`;
  const title=(l,r='')=>`<div class="w-heading"><b>${l}</b><span class="w-muted">${r}</span></div>`;
  const nextBlock=`<strong class="w-subtitle">${nextTitle}</strong><div class="w-muted">${nextMeta}</div>`;

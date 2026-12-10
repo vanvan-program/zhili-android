@@ -58,7 +58,17 @@ public class Bells extends BroadcastReceiver {
         scheduleReview(c);
         for(Ledger.Item i:((Shiyu)c.getApplicationContext()).db.list("done=0 AND due>0 AND notified=0"))if(!ownedCourse(c,i))schedule(c,i);
     }
+    private static final java.util.concurrent.ExecutorService alarms=java.util.concurrent.Executors.newSingleThreadExecutor();
     public void onReceive(Context c,Intent intent){
+        PendingResult pending=goAsync();
+        alarms.execute(()->{
+            try{handle(c.getApplicationContext(),intent);}
+            catch(RuntimeException e){android.util.Log.e("Zhili","处理提醒广播失败",e);}
+            finally{if(pending!=null)pending.finish();}
+        });
+    }
+    static void restoreAsync(Context c){alarms.execute(()->restore(c));}
+    private void handle(Context c,Intent intent){
         if(((Shiyu)c.getApplicationContext()).restoring)return;
         if ("widgetHabit".equals(intent.getAction()) && intent.getData() != null) {
             Shiyu app = (Shiyu)c.getApplicationContext();

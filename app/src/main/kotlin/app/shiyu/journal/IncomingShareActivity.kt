@@ -36,9 +36,10 @@ class IncomingShareActivity : ComponentActivity() {
         lifecycleScope.launch {
             try {
                 val token = model.receive(intent).await()
-                startActivity(Intent(this@IncomingShareActivity, Home::class.java)
+                try { startActivity(Intent(this@IncomingShareActivity, Home::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     .putExtra("incomingShare", token))
+                } catch (e: RuntimeException) { model.discard(token); throw e }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -55,9 +56,10 @@ class IncomingShareModel(application: Application) : AndroidViewModel(applicatio
     fun receive(intent: Intent): Deferred<String> = pending ?: viewModelScope.async(Dispatchers.IO) {
         require(intent.action == Intent.ACTION_SEND) { "请选择分享文字或单张图片" }
         val context = getApplication<Application>()
-        val type = intent.type.orEmpty()
+        val type = intent.type.orEmpty().substringBefore(';').trim().lowercase(java.util.Locale.ROOT)
         val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
             ?: intent.clipData?.takeIf { it.itemCount == 1 }?.getItemAt(0)?.text?.toString().orEmpty()
+        require(text.length <= 100_000) { "分享文字最多 100,000 个字符，请分段发送" }
         val share = JSONObject().put("text", text).put("received", System.currentTimeMillis())
         if (type.startsWith("image/")) {
             @Suppress("DEPRECATION")
@@ -69,19 +71,30 @@ class IncomingShareModel(application: Application) : AndroidViewModel(applicatio
             require(type == "text/plain" && text.isNotBlank()) { "分享内容没有文字" }
         }
         val token = UUID.randomUUID().toString()
-        check(context.getSharedPreferences("incoming-shares", Context.MODE_PRIVATE)
-            .edit().putString(token, share.toString()).commit()) { "无法暂存分享内容" }
+        val saved = context.getSharedPreferences("incoming-shares", Context.MODE_PRIVATE)
+            .edit().putString(token, share.toString()).commit()
+        if (!saved) { discardSharedImage(context,share); error("无法暂存分享内容") }
         token
     }.also { pending = it }
+
+    fun discard(token: String) {
+        val context = getApplication<Application>()
+        val inbox = context.getSharedPreferences("incoming-shares",Context.MODE_PRIVATE)
+        val raw = inbox.getString(token,null) ?: return
+        discardSharedImage(context,JSONObject(raw))
+        inbox.edit().remove(token).apply()
+    }
 
     private fun copyImage(context: Context, uri: Uri, share: JSONObject) {
         require(uri.scheme == "content" && uri.authority?.substringAfterLast('@') != context.packageName + ".files") { "请选择其他应用分享的图片" }
         require(context.checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
             == PackageManager.PERMISSION_GRANTED) { "来源应用没有授予图片读取权限" }
         val resolver = context.contentResolver
-        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) it.getString(0) else null
-        }
+        val name = runCatching {
+            resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME),null,null,null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        }.getOrNull()
         val dir = File(context.filesDir, "shared-images")
         check(dir.isDirectory || dir.mkdirs()) { "无法暂存图片" }
         val tmp = File.createTempFile("incoming-", ".tmp", dir)
@@ -106,10 +119,20 @@ class IncomingShareModel(application: Application) : AndroidViewModel(applicatio
             val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "img"
             val file = File(dir, UUID.randomUUID().toString() + "." + ext)
             check(tmp.renameTo(file)) { "无法保存分享图片" }
-            val local = FileProvider.getUriForFile(context, context.packageName + ".files", file)
+            try {
+                val local = FileProvider.getUriForFile(context, context.packageName + ".files", file)
             share.put("uri", local.toString()).put("mime", mime).put("name", name?.takeIf { it.isNotBlank() } ?: "分享图片")
+            } catch (e: Exception) { file.delete(); throw e }
         } finally {
             tmp.delete()
         }
+    }
+}
+
+internal fun discardSharedImage(context: Context,share: JSONObject) {
+    val uri = Uri.parse(share.optString("uri"))
+    if (uri.scheme == "content" && uri.authority == context.packageName + ".files" &&
+        uri.pathSegments.size == 2 && uri.pathSegments.first() == "shared_images") {
+        runCatching { context.contentResolver.delete(uri,null,null) }
     }
 }

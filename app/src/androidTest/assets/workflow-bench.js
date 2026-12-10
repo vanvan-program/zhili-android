@@ -1,5 +1,6 @@
 const rows=S.items.filter(i=>i.category==='QA1221'),task=rows.find(i=>i.kind==='task');
-if(rows.length!==5000||!task)throw Error('upgrade fixture');
+const total=S.allCategories?.find(c=>c.name==='QA1221')?.count??rows.length;
+if(total!==5000||!task||S.totalItems!=null&&rows.length!==1)throw Error('active snapshot or archive count');
 nav('today');
 const original=api,times=[],transfers=[];
 try{
@@ -22,4 +23,4 @@ try{
    tickToday();if(calls)throw Error('minute tick queried native state');
  }
 }finally{api=original;}
-return JSON.stringify({rows:rows.length,toggleMs:times,rowsReturned:transfers});
+return JSON.stringify({rows:total,activeRows:rows.length,toggleMs:times,rowsReturned:transfers});

@@ -22,11 +22,13 @@ internal object PhoneCalendar {
         val result = mutableListOf<String>()
         val seen = mutableSetOf<Pair<Long,Long>>()
         try {
+            val truncated = mutableListOf<LocalDate>()
             var i = 0
             while (i < dates.size) {
                 val first = dates[i++]
-                var last = first
-                while (i < dates.size && dates[i] == last.plusDays(1)) last = dates[i++]
+                val last = first
+                val budget = (limit - result.size) / (dates.size - i + 1)
+                var shown = 0
                 val until = last.plusDays(1)
                 val from = first.atStartOfDay(zone).toInstant().toEpochMilli()
                 val to = until.atStartOfDay(zone).toInstant().toEpochMilli()
@@ -46,8 +48,11 @@ internal object PhoneCalendar {
                         val low = if (allDay) utcFrom else from
                         val high = if (allDay) utcTo else to
                         if (begin >= high || (if (end == begin) begin < low else end <= low)) continue
-                        if (!seen.add(it.getLong(0) to begin)) continue
-                        if (result.size == limit) return header(zone) + result.joinToString("\n") + "\n还有其他日历事件未列出。"
+                        val key = it.getLong(0) to begin
+                        if (key in seen) continue
+                        if (shown >= budget) { truncated += first; break }
+                        seen.add(key)
+                        shown++
                         val start = Instant.ofEpochMilli(begin)
                         val time = if (allDay) {
                             val a = start.atZone(ZoneOffset.UTC).toLocalDate()
@@ -63,6 +68,7 @@ internal object PhoneCalendar {
                     }
                 }
             }
+            if (truncated.isNotEmpty()) result += "以下日期还有事件未列出：" + truncated.joinToString("、")
         } catch (_: SecurityException) {
             return "手机日历读取权限已撤销。"
         } catch (_: RuntimeException) {

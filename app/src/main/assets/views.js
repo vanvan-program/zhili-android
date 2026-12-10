@@ -18,15 +18,15 @@ function courseBadge(i, now) {
  if (minutes === 0) return '现在开始';
  return (hour >= 18 ? '今晚 ' : '今日 ') + i.clock;
 }
-const accentClass = i => 'course-tone-'+(i.tone ?? ((i.id-1)%6));
+const accentClass = i => 'course-tone-'+(Number.isInteger(i.tone)&&i.tone>=0&&i.tone<=11?i.tone:(Number.isSafeInteger(i.id)?Math.abs(i.id-1)%6:0));
 let lastOverview;
 let agendaSchedule='';
 function readOverview(date,days,scheduleId='',week=null){
  if(!S.nativeTimetable)return null;
  const key=ymd(date);
- if(lastOverview?.state===S && lastOverview.date===key && lastOverview.days===days && lastOverview.scheduleId===scheduleId&&lastOverview.week===!!week)return lastOverview.board;
+ if(lastOverview?.state===S && lastOverview.date===key && lastOverview.days===days && lastOverview.scheduleId===scheduleId&&lastOverview.week===JSON.stringify(week))return lastOverview.board;
  const board=api('courseOverview',{date:key,days,scheduleId,week});
- lastOverview=board.ready&&!board.error?{state:S,date:key,days,scheduleId,week:!!week,board}:null;
+ lastOverview=board.ready&&!board.error?{state:S,date:key,days,scheduleId,week:JSON.stringify(week),board}:null;
  return board.ready?board:null;
 }
 function scheduleOverview(date,days,scheduleId='',week=null){
@@ -38,7 +38,7 @@ function scheduleOverview(date,days,scheduleId='',week=null){
  }
  return board;
 }
-const entryButton = (i,body,cls) => `<button type="button" class="${cls}" data-a="detail" data-id="${i.id}">${body}</button>`;
+const entryButton = (i,body,cls) => `<button type="button" class="${cls}" data-a="detail" data-id="${esc(i.id)}">${body}</button>`;
 const sourcePill = i => i.source ? btn('溯源','source',i.source,'source-pill') : '';
 const timeLabel = i => {
  if(i.kind==='course')return i.clock||courseSlot(i);
@@ -79,7 +79,7 @@ function tickToday(){
 }
 function renderToday(){
  const date=boardDate(), key=ymd(date), isToday=key===todayKey(), tomorrow=nextMidnight(date), today=[], overdue=[];
- for(const item of S.items){
+ for(const item of agendaItems(date)){
    if(['habit','course'].includes(item.kind))continue;
    const span=agendaSpan(item);
    if(overlaps(span,date.getTime(),tomorrow))today.push(item);
@@ -114,22 +114,22 @@ function renderToday(){
  $('#view-today .page-subtitle span').textContent=weekdays[(date.getDay()+6)%7];
  $('#todayWeekMeta').hidden=!S.options.homeCourse||!!(board&&!board.id);
  $('#todayWeekMeta').textContent=' · '+weekLabel(date,board?.semester);
- updateMarkup($('#todayPending'),isToday&&S.drafts.length?`<button class="pend-bar" data-a="batchAll"><span class="num">${S.drafts.length}</span><b>条整理卡待确认<small>来自 ${new Set(S.drafts.map(d=>d.session_id)).size} 段对话 · 确认后安排提醒</small></b><span class="go">去确认 ${icon('chr')}</span></button>`:'');
+ updateMarkup($('#todayPending'),isToday&&S.drafts.length?`<button type="button" class="pend-bar" data-a="batchAll"><span class="num">${S.drafts.length}</span><b>条整理卡待确认<small>来自 ${new Set(S.drafts.map(d=>d.session_id)).size} 段对话 · 确认后安排提醒</small></b><span class="go">去确认 ${icon('chr')}</span></button>`:'');
  function row(i,late=false){
    const part=eventTimeOn(i,date), t=new Date(moment(i));
    const time=i.planDate&&!plannedTime(i)?'全天':part?.time||clock(t);
    const small=late?`${t.getMonth()+1}/${t.getDate()}`:part?.label||'';
-   return `<div class="today-row ${late?'od':''} ${i.done?'done':''}"><button class="chk-hit" data-a="toggle" data-id="${i.id}" aria-label="${esc((i.done?'撤销完成：':'完成：')+i.title)}" aria-pressed="${!!i.done}"><span class="chk-box">${icon('check')}</span></button><div class="time-col">${esc(time)}<small>${esc(small)}</small></div><div class="todo-body">${entryButton(i,esc(i.title),'bare todo-title')}<div class="todo-meta">${esc(i.category)} ${sourcePill(i)}</div></div>${late?btn('顺延','defer',i.id,'defer-btn'):''}</div>`;
+   return `<div class="today-row ${late?'od':''} ${i.done?'done':''}"><button type="button" class="chk-hit" data-a="toggle" data-id="${esc(i.id)}" aria-label="${esc((i.done?'撤销完成：':'完成：')+i.title)}" aria-pressed="${!!i.done}"><span class="chk-box">${icon('check')}</span></button><div class="time-col">${esc(time)}<small>${esc(small)}</small></div><div class="todo-body">${entryButton(i,esc(i.title),'bare todo-title')}<div class="todo-meta">${esc(i.category)} ${sourcePill(i)}</div></div>${late?btn('顺延','defer',i.id,'defer-btn'):''}</div>`;
  }
  $('#todayTodoCount').textContent=done.length+'/'+taskCount;
  updateMarkup($('#overdueContainer'),overdue.length?`<div class="overdue-head">${icon('alert')}逾期 ${overdue.length}</div>`+overdue.map(i=>row(i,true)).join(''):'');
- updateMarkup($('#todayTodoList'),open.map(i=>row(i)).join('')+(!overdue.length&&!open.length?empty(done.length?'当天待办已全部完成':'当天暂无待办与日程'):'')+(showCompleted?done.map(i=>row(i)).join(''):'')+(done.length?`<button class="fold-btn" data-a="completed" aria-expanded="${showCompleted}">${showCompleted?'收起已完成':'已完成 '+done.length+' 项'} ${icon('chd')}</button>`:''));
+ updateMarkup($('#todayTodoList'),open.map(i=>row(i)).join('')+(!overdue.length&&!open.length?empty(done.length?'当天待办已全部完成':'当天暂无待办与日程'):'')+(showCompleted?done.map(i=>row(i)).join(''):'')+(done.length?`<button type="button" class="fold-btn" data-a="completed" aria-expanded="${showCompleted}">${showCompleted?'收起已完成':'已完成 '+done.length+' 项'} ${icon('chd')}</button>`:''));
  $('#boardCourseLabel').textContent=isToday?'今日课程':'当日课程';
  $('#todayCourseSection').hidden=!S.options.homeCourse;
  $('#todayCourseCount').textContent=courses.length;
  $('#todayHabitSection').hidden=S.options.habits===false;
  $('#habitProgress').textContent=`${checkedCount}/${habits.length}`;
- updateMarkup($('#todayHabitGrid'),habits.map(i=>`<button class="habit-btn ${checked(i)?'on':''}" data-a="${isToday?'toggle':'detail'}" data-id="${i.id}" aria-pressed="${checked(i)}"><span class="habit-ring">${icon('check')}</span><b>${esc(i.title)}</b><small>${streak(i,date)+' 天'}</small></button>`).join('')||`<div class="card empty-habit">${empty('还没有习惯记录')}</div>`);
+ updateMarkup($('#todayHabitGrid'),habits.map(i=>`<button type="button" class="habit-btn ${checked(i)?'on':''}" data-a="${isToday?'toggle':'detail'}" data-id="${esc(i.id)}" aria-pressed="${checked(i)}"><span class="habit-ring">${icon('check')}</span><b>${esc(i.title)}</b><small>${streak(i,date)+' 天'}</small></button>`).join('')||`<div class="card empty-habit">${empty('还没有习惯记录')}</div>`);
 }
 let selectedWeekday=(day().getDay()+6)%7;
 function openAgenda(date,scheduleId){
@@ -168,6 +168,10 @@ function agendaBuckets(dates,board,journal,visible){
  lastAgendaWeek={state:S,board,first,schedule:agendaSchedule,rows:buckets,journal};
  return buckets;
 }
+function weekOptions(dates,journal,filters){
+ const days=S.options.weekendDisplay==='hide'?5:7;
+ return {days,occupied:journal.slice(0,days).flatMap(rows=>rows.map(row=>row.range).filter(Boolean)),courseKeywords:filters.keywords};
+}
 function renderCalendar(){
  const inWeek=calendarMode==='week',inTasks=calendarMode==='tasks';
  for(const button of document.querySelectorAll('#view-course [data-a=mode]')){
@@ -189,8 +193,7 @@ function renderCalendar(){
  const filters=agendaFilters(),visible=agendaVisibility(filters);
  const journal=lastAgendaWeek?.state===S&&lastAgendaWeek.first===dates[0].getTime()?lastAgendaWeek.journal:weekJournal(dates,visible);
  const visibleDays=S.options.weekendDisplay==='hide'?5:7;
- const occupied=journal.slice(0,visibleDays).flatMap(rows=>rows.map(row=>row.range).filter(Boolean));
- const board=scheduleOverview(dates[0],7,agendaSchedule,inWeek?{days:visibleDays,occupied,courseKeywords:filters.keywords}:null);
+ const board=scheduleOverview(dates[0],7,agendaSchedule,inWeek?weekOptions(dates,journal,filters):null);
  const buckets=agendaBuckets(dates,board,journal,visible);
  $('#missingSchedule').hidden=!board?.missingSchedule;
  $('#view-course .page-subtitle').textContent=board?.error||[board?.name,board?.semester?weekLabel(dates[0],board.semester):''].filter(Boolean).join(' · ');
@@ -208,7 +211,7 @@ function renderCalendar(){
    const groups=buckets.slice(0,visibleDays).map(rows=>rows.filter(r=>!r.course)).map((rows,n)=>rows.length?'<section class="agenda-group">'+btn(weekdays[n]+' · '+(dates[n].getMonth()+1)+'月'+dates[n].getDate()+'日','agendaDay',n,'agenda-date')+rows.map(r=>r.html).join('')+'</section>':'').join('');
    updateMarkup($('#weekSummary'),groups?'<h2 class="section-title week-heading">本周截止与日程</h2>'+groups:'');
  }else{
-   updateMarkup($('#dayStrip'),dates.map((d,n)=>'<button class="day-pill '+(n===selectedWeekday?'active':'')+'" data-a="day" data-id="'+n+'" aria-pressed="'+(n===selectedWeekday)+'"><div class="dow">'+weekdays[n]+'</div><div class="dom">'+d.getDate()+'</div><span class="dots">'+('<i></i>'.repeat(Math.min(3,buckets[n].length)))+'</span></button>').join(''));
+   updateMarkup($('#dayStrip'),dates.map((d,n)=>'<button type="button" class="day-pill '+(n===selectedWeekday?'active':'')+'" data-a="day" data-id="'+esc(n)+'" aria-pressed="'+(n===selectedWeekday)+'"><div class="dow">'+weekdays[n]+'</div><div class="dom">'+d.getDate()+'</div><span class="dots">'+('<i></i>'.repeat(Math.min(3,buckets[n].length)))+'</span></button>').join(''));
    updateMarkup($('#timelineList'),buckets[selectedWeekday].map(r=>r.html).join('')||box(empty('当天暂无安排')));
  }
 }
@@ -230,7 +233,7 @@ function itemTimes(i){
 }
 function extraction(i,id,saved){
  if(saved)return entryButton(i,icon('check')+'<span>已存入 · '+esc(i.title)+'</span>'+icon('chr'),'saved-strip');
- const title=`<button type="button" class="bare extract-title" data-a="editDraft" data-id="${id}" aria-label="微调：${esc(i.title)}">${esc(i.title)}</button>`;
+ const title=`<button type="button" class="bare extract-title" data-a="editDraft" data-id="${esc(id)}" aria-label="微调：${esc(i.title)}">${esc(i.title)}</button>`;
  const timing=itemTimes(i).map(([label,value])=>`<span>${esc(label)} ${esc(value)}</span>`).join('');
  return `<div class="extract-card"><div class="extract-head"><span>待确认 · ${esc(i.category)}</span><span>${esc(kinds[i.kind]||i.kind)}</span></div>${title}<div class="extract-meta">${timing||'随时查看'}</div><div class="extract-actions">${btn(i.id?'确认更新':'存入','saveDraft',id,'extract-btn confirm')}${btn('微调','editDraft',id,'extract-btn secondary')}${btn('忽略','dismiss',id,'extract-btn secondary')}</div></div>`;
 }
@@ -267,6 +270,7 @@ function showEarlier(){
  if(S.earlier && S.messages.length<=chatLimit){
    const page=api('messagePage',{session:S.session,through:S.messages[0].id-1});
    for(const key of ['messages','attachments','links'])S[key]=page[key].concat(S[key]);
+   for(const item of page.linkedItems||[])extraItems.set(item.id,item);
    S.earlier=page.earlier;
  }
  chatLimit+=50;
@@ -305,9 +309,9 @@ function renderChat(pinToLatest=false){
  }
  for(const draft of S.drafts)related.get(draft.reply)?.drafts.push(draft);
  if(S.links.length){
-   const items=new Map(S.items.map(i=>[i.id,i]));
+
    for(const link of S.links){
-     const record=items.get(link.item_id);
+     const record=byId(link.item_id);
      if(record)related.get(link.message_id)?.links.push(record);
    }
  }
@@ -339,15 +343,41 @@ let archiveShown=0, archiveFilterKey='', archiveItems=null;
 const lastMarkup=new WeakMap();
 function updateMarkup(node,html){
  if(lastMarkup.get(node)===html)return;
+ if(node.id==='todayHabitGrid'&&node.firstElementChild){
+   const template=document.createElement('template');template.innerHTML=html;
+   const before=[...node.children],after=[...template.content.children];
+   if(before.length===after.length&&before.every((b,n)=>b.dataset.id&&b.dataset.id===after[n].dataset.id)){
+     before.forEach((b,n)=>{
+       if(b.isEqualNode(after[n]))return;
+       b.className=after[n].className;b.dataset.a=after[n].dataset.a;
+       b.setAttribute('aria-pressed',after[n].getAttribute('aria-pressed'));
+       b.querySelector('b').textContent=after[n].querySelector('b').textContent;
+       b.querySelector('small').textContent=after[n].querySelector('small').textContent;
+     });
+     lastMarkup.set(node,html);return;
+   }
+ }
+ const left=node.scrollLeft;
+ if(node.id==='settingsContainer'&&node.querySelector('[role=switch]')){
+   const template=document.createElement('template');template.innerHTML=html;
+   const before=node.querySelectorAll('[role=switch]'),after=template.content.querySelectorAll('[role=switch]');
+   if(before.length===after.length&&[...before].every((b,n)=>b.dataset.id===after[n].dataset.id&&b.dataset.a===after[n].dataset.a)){
+     before.forEach((b,n)=>{b.setAttribute('aria-checked',after[n].getAttribute('aria-checked'));b.querySelector('.toggle').className=after[n].querySelector('.toggle').className;});
+     if(node.isEqualNode(Object.assign(node.cloneNode(false),{innerHTML:html}))){lastMarkup.set(node,html);return;}
+   }
+ }
+ const focus=node.contains(document.activeElement)?document.activeElement.dataset:null;
  node.innerHTML=html;
+ if(left)node.scrollLeft=left;
+ if(focus?.a)[...node.querySelectorAll('[data-a]')].find(b=>b.dataset.a===focus.a&&b.dataset.id===focus.id)?.focus({preventScroll:true});
  lastMarkup.set(node,html);
 }
 function archiveCard(i){
- const checks=(i.checks||[]).map((c,n)=>`<button class="checklist-preview-item bare ${c.done?'completed':''}" data-a="subcheck" data-id="${i.id},${n}" aria-pressed="${!!c.done}"><span class="sub-box">${c.done?icon('check'):''}</span><span>${esc(c.text)}</span></button>`).join('');
+ const checks=(i.checks||[]).map((c,n)=>`<button type="button" class="checklist-preview-item bare ${c.done?'completed':''}" data-a="subcheck" data-id="${esc(i.id)},${n}" aria-pressed="${!!c.done}"><span class="sub-box">${c.done?icon('check'):''}</span><span>${esc(c.text)}</span></button>`).join('');
  const kindIcon={task:'check',event:'cal',course:'book',note:'note',idea:'bulb',checklist:'listc',habit:'repeat'}[i.kind]||'note';
  const startOfWeek=day(-((day().getDay()+6)%7)).getTime();
  const group=!i.archivedAt?'旧版记录':i.archivedAt>=day().getTime()?'今天':i.archivedAt>=startOfWeek?'本周':'更早';
- return `<article class="archive-card" data-group="${group}" data-a="detail" data-id="${i.id}"><span class="kind-tile type-${esc(i.kind)}">${icon(kindIcon)}</span><div class="archive-body">${entryButton(i,esc(i.title),'bare archive-title')}${checks||`<div class="archive-preview">${esc((i.detail||'').slice(0,88))}${(i.detail||'').length>88?'…':''}</div>`}<div class="archive-meta"><span>${esc(kinds[i.kind])} · ${esc(i.category)}</span>${(i.tags||[]).map(t=>btn('#'+t,'tag',t,'tag-pill')).join('')}${sourcePill(i)}<span class="archive-date">${esc(i.archivedAt?stamp(i.archivedAt):timeLabel(i))}</span></div></div></article>`;
+ return `<article class="archive-card" data-group="${group}" data-a="detail" data-id="${esc(i.id)}"><span class="kind-tile type-${esc(i.kind)}">${icon(kindIcon)}</span><div class="archive-body">${entryButton(i,esc(i.title),'bare archive-title')}${checks||`<div class="archive-preview">${esc((i.detail||'').slice(0,88))}${(i.detail||'').length>88?'…':''}</div>`}<div class="archive-meta"><span>${esc(kinds[i.kind])} · ${esc(i.category)}</span>${(i.tags||[]).map(t=>btn('#'+t,'tag',t,'tag-pill')).join('')}${sourcePill(i)}<span class="archive-date">${esc(i.archivedAt?stamp(i.archivedAt):timeLabel(i))}</span></div></div></article>`;
 }
 let pageRequest=0, loadingPage=false, archiveTimer, morePages=false, retainedCount=0, visibleRecords=[];
 function requestArchivePage(id,params){Device.archivePage(id,JSON.stringify(params))}
@@ -369,7 +399,7 @@ function archiveResult(request,raw){
    const pos=archiveShown+n,old=visibleRecords[pos];
    if(!old)added+=archiveCard(item);
    else if(old.id!==item.id || old.version!==item.version || (item.version==null && JSON.stringify(old)!==JSON.stringify(item)))results.children[pos].outerHTML=archiveCard(item);
-   visibleRecords[pos]=item;
+   visibleRecords[pos]=item;extraItems.set(item.id,item);
  }
  if(added)results.insertAdjacentHTML('beforeend',added);
  archiveShown+=page.items.length;
@@ -377,7 +407,7 @@ function archiveResult(request,raw){
    while(results.children.length>archiveShown)results.lastElementChild.remove();
    visibleRecords.length=archiveShown;
  }
- if(first&&!archiveShown)results.innerHTML=box(empty(S.items.length?'没有符合条件的记录':'暂时没有归档记录'));
+ if(first&&!archiveShown)results.innerHTML=box(empty((S.totalItems??S.items.length)?'没有符合条件的记录':'暂时没有归档记录'));
  morePages=page.more;moreArchive.hidden=!morePages;
  if(morePages&&archiveShown<retainedCount)appendArchivePage();
 }
@@ -426,7 +456,7 @@ function draw(pinChat=false){
  document.documentElement.dataset.motion=S.reduceMotion?'reduce':'normal';
  if(lastTheme!==dark){api('theme',{dark});lastTheme=dark;}
  for(const el of document.querySelectorAll('.view'))el.classList.toggle('active',el.id==='view-'+tab);
- if(tab==='settings'||tab==='archive')$('#view-'+tab+' .record-count').textContent=S.items.length+' 条记录 · 本机保存';
+ if(tab==='settings'||tab==='archive')$('#view-'+tab+' .record-count').textContent=(S.totalItems??S.items.length)+' 条记录 · 本机保存';
  if(tab==='settings')updateMarkup($('#settingsContainer'),settings());
  else if(tab==='chat')renderChat(pinChat);
  else ({today:renderToday,archive:renderArchive,course:renderCalendar})[tab]();
@@ -438,7 +468,7 @@ function draw(pinChat=false){
  const nav=$('#bottomNav');
  const navMode=S.options.navSchedule!==false?'with-course':'standard';
  if(nav.dataset.mode!==navMode){
-   nav.innerHTML=Object.entries(tabs).filter(([k])=>k!=='course'||S.options.navSchedule!==false).map(([k,label])=>`<button class="nav-item" data-a="nav" data-id="${k}" aria-label="${esc(label)}"><span class="nav-icon">${icon(navIcons[k])}</span><span>${esc(label)}</span><span class="nav-indicator" hidden></span></button>`).join('');
+   nav.innerHTML=Object.entries(tabs).filter(([k])=>k!=='course'||S.options.navSchedule!==false).map(([k,label])=>`<button type="button" class="nav-item" data-a="nav" data-id="${esc(k)}" aria-label="${esc(label)}"><span class="nav-icon">${icon(navIcons[k])}</span><span>${esc(label)}</span><span class="nav-indicator" hidden></span></button>`).join('');
    nav.dataset.mode=navMode;
  }
  for(const button of nav.children){

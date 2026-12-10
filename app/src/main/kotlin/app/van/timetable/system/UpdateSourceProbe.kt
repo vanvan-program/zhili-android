@@ -42,6 +42,7 @@ internal fun probeApk(source: String, asset: ApkAsset): String? {
     if (count < 4) return null
     val conn = URL(source).openConnection() as HttpsURLConnection
     try {
+        conn.instanceFollowRedirects = false
         conn.connectTimeout = 3000
         conn.readTimeout = 3000
         conn.useCaches = false

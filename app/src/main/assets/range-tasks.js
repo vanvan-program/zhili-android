@@ -81,7 +81,7 @@ function renderRangeTasks(){
     const when=(reminder?'提醒 ':'')+dateLabel+(deadline || reminder?' '+clock(date):'');
     const title=esc(item.title);
     const open=entryButton(item,'<span class="range-task-title">'+title+'</span><time datetime="'+(deadline || reminder?local(at):ymd(date))+'">'+when+'</time>','bare range-task-open');
-    return '<div class="range-task-row"><button class="bare range-task-check" data-a="toggle" data-id="'+item.id+'" aria-label="完成：'+title+'"></button>'+open+'</div>';
+    return '<div class="range-task-row"><button type="button" class="bare range-task-check" data-a="toggle" data-id="'+esc(item.id)+'" aria-label="完成：'+title+'"></button>'+open+'</div>';
   });
   updateMarkup($('#rangeTaskList'),rows.join('')||empty('这个时段没有待办'));
   $('#moreRangeTasks').hidden=tasks.length<=rangeTaskLimit;

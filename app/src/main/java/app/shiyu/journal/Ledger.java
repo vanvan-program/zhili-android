@@ -62,12 +62,13 @@ final class Ledger extends SQLiteOpenHelper {
             v.put("due",due); v.put("done",done); v.put("source",source); v.put("notified",notified);
             v.put("metadata",metadata);v.put("version",version+1);
             v.put("deadline_local",plannedTime(kind,metadata));
+            indexAgenda(v,kind,metadata);
             ArchivePage.index(v,title,detail,category,metadata);
             return v;
         }
     }
     record Message(long id, String role, String body, String state, long at) {}
-    Ledger(Context ctx) { super(ctx,"journal.db",null,11);setWriteAheadLoggingEnabled(true); }
+    Ledger(Context ctx) { super(ctx,"journal.db",null,12);setWriteAheadLoggingEnabled(true); }
     @Override public void onConfigure(SQLiteDatabase db) {db.setForeignKeyConstraintsEnabled(true);}
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE msg(id INTEGER PRIMARY KEY AUTOINCREMENT,role TEXT NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL,at INTEGER NOT NULL)");
@@ -82,6 +83,7 @@ final class Ledger extends SQLiteOpenHelper {
         addPortableSchema(db);
         addSessions(db);
         addComposer(db);
+        addAgendaDates(db);
     }
     private static void addLookupIndexes(SQLiteDatabase db){
         db.execSQL("CREATE INDEX item_alarm ON item(done,due)");
@@ -159,6 +161,29 @@ final class Ledger extends SQLiteOpenHelper {
         if(oldVersion<9)addPortableSchema(db);
         if(oldVersion<10)addSessions(db);
         if(oldVersion<11)addComposer(db);
+        if(oldVersion<12)addAgendaDates(db);
+    }
+    static void indexAgenda(ContentValues values,String kind,String metadata){
+        JSONObject fields=Organizer.object(metadata);
+        String start=fields.optString("startAt"),end=fields.optString("endAt");
+        boolean deadline=kind.equals("task")||kind.equals("checklist");
+        String first=deadline&&!end.isEmpty()?end:!start.isEmpty()?start:!end.isEmpty()?end:fields.optString("planDate");
+        if(first.length()<10){values.putNull("agenda_first");values.putNull("agenda_last");return;}
+        String last=kind.equals("event")&&end.compareTo(first)>0?end:first;
+        values.put("agenda_first",first.substring(0,10));
+        values.put("agenda_last",last.substring(0,10));
+    }
+    private static void addAgendaDates(SQLiteDatabase db){
+        db.execSQL("ALTER TABLE item ADD COLUMN agenda_first TEXT");
+        db.execSQL("ALTER TABLE item ADD COLUMN agenda_last TEXT");
+        try(Cursor rows=db.rawQuery("SELECT id,kind,metadata FROM item ORDER BY id",null)){
+            while(rows.moveToNext()){
+                ContentValues values=new ContentValues();
+                indexAgenda(values,rows.getString(1),rows.getString(2));
+                if(values.getAsString("agenda_first")!=null)db.update("item",values,"id=?",new String[]{rows.getString(0)});
+            }
+        }
+        db.execSQL("CREATE INDEX agenda_dates ON item(agenda_last,agenda_first) WHERE agenda_last IS NOT NULL");
     }
     private static void addComposer(SQLiteDatabase db){
         db.execSQL("CREATE TABLE composer(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL DEFAULT '',target INTEGER NOT NULL DEFAULT 0,uri TEXT NOT NULL DEFAULT '',mime TEXT NOT NULL DEFAULT '',name TEXT NOT NULL DEFAULT '',last_share TEXT NOT NULL DEFAULT '')");

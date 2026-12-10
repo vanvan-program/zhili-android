@@ -1,17 +1,17 @@
-plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.plugin.compose' }
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.plugin.compose'; id 'org.jetbrains.kotlin.plugin.serialization' }
 android {
     namespace 'app.shiyu.journal'
     buildFeatures { compose true }
     compileSdk 37
-    testBuildType 'release'
+    testBuildType 'releaseAudit'
     sourceSets.androidTest.assets.srcDir rootProject.file('产品设计')
     defaultConfig {
         applicationId 'app.shiyu.journal'
         testInstrumentationRunner 'app.shiyu.journal.audit.DesignAudit'
         minSdk 26
         targetSdk 36
-        versionCode 34
-        versionName '1.2.21'
+        versionCode 35
+        versionName '1.2.22'
         if (providers.gradleProperty('zhiliArm64').isPresent()) {
             ndk { abiFilters 'arm64-v8a' }
         }
@@ -29,6 +29,7 @@ android {
         buildTypes.release.signingConfig = signingConfigs.localRelease
     }
     packaging {
+        resources.excludes += ['DebugProbesKt.bin', '**/functions_*.properties']
         dex { useLegacyPackaging true }
         jniLibs { useLegacyPackaging true }
     }
@@ -36,6 +37,17 @@ android {
         minifyEnabled true
         shrinkResources true
         proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+    }
+    buildTypes {
+        releaseAudit {
+            initWith release
+            matchingFallbacks = ['release']
+            proguardFiles 'proguard-audit.pro'
+            if (!signingConfig) signingConfig signingConfigs.debug
+        }
+        release {
+            ndk { abiFilters(*(providers.gradleProperty('zhiliArm64').isPresent() ? ['arm64-v8a'] : ['arm64-v8a', 'armeabi-v7a'])) }
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -50,7 +62,7 @@ dependencies {
     implementation libs.compose.ui
     implementation libs.compose.ui.tooling.preview
     implementation libs.compose.material3
-    implementation libs.compose.material.icons.extended
+    implementation libs.compose.material.icons.core
     implementation libs.androidx.activity.compose
     implementation libs.androidx.lifecycle.viewmodel.compose
     implementation libs.androidx.lifecycle.runtime.compose
@@ -63,5 +75,6 @@ dependencies {
     implementation libs.tesseract4android
     debugImplementation libs.compose.ui.tooling
     debugImplementation libs.compose.ui.test.manifest
+    testImplementation 'org.json:json:20240303'
     testImplementation libs.junit
 }

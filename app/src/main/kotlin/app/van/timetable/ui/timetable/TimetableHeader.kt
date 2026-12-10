@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.van.timetable.ui.timetable
 
+import androidx.compose.ui.res.painterResource
+import app.shiyu.journal.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -62,7 +64,7 @@ internal fun TimetableHeader(
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             IconButton(onClick = { nav("import") }, modifier = Modifier.size(40.dp)) {
-                Icon(Icons.Outlined.FileUpload, "导入课表", Modifier.size(22.dp))
+                Icon(painterResource(R.drawable.ic_course_file_upload), "导入课表", Modifier.size(22.dp))
             }
             IconButton(onClick = { nav("edit:new") }, modifier = Modifier.size(40.dp)) {
                 Icon(Icons.Outlined.Add, "添加课程", Modifier.size(22.dp))
@@ -79,11 +81,11 @@ internal fun TimetableHeader(
         }
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onPrevWeek, enabled = week > 1) { Icon(Icons.Outlined.ChevronLeft, "上一周") }
+        IconButton(onClick = onPrevWeek, enabled = week > 1) { Icon(painterResource(R.drawable.ic_course_chevron_left), "上一周") }
         TextButton(onClick = { selectWeek = true }, modifier = Modifier.testTag("week-selector")) {
             Text("第${week}周", fontWeight = FontWeight.SemiBold, color = colors.text)
         }
-        IconButton(onClick = onNextWeek, enabled = week < s.maxWeeks) { Icon(Icons.Outlined.ChevronRight, "下一周") }
+        IconButton(onClick = onNextWeek, enabled = week < s.maxWeeks) { Icon(painterResource(R.drawable.ic_course_chevron_right), "下一周") }
         Spacer(Modifier.weight(1f))
         if (showReturn) ReturnToWeekChip(daily = daily, compact = false) { onToday() }
     }

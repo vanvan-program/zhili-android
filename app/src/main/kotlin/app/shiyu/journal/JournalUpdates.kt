@@ -67,6 +67,7 @@ internal object JournalReleases {
     private fun get(url: String): String {
         val conn = URL(url).openConnection() as HttpsURLConnection
         try {
+            conn.instanceFollowRedirects = false
             conn.connectTimeout = 8000
             conn.readTimeout = 12000
             conn.useCaches = false
@@ -88,12 +89,35 @@ internal object JournalReleases {
     }
 }
 
+@kotlinx.serialization.Serializable
+internal data class PendingUpdate(val version: String, val name: String, val url: String, val digest: String, val size: Long, val step: String = "ready") {
+    companion object {
+        private val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        fun restore(raw: String?, installed: String): PendingUpdate? = runCatching {
+            val p = json.decodeFromString<PendingUpdate>(requireNotNull(raw))
+            val version = p.version
+            require(version.matches(Regex("""\d+(\.\d+){0,3}""")) && UpdateCheck.isNewer(version, installed))
+            require(p.name in listOf("zhili-$version.apk","zhili-aarch64-$version.apk","zhili-$version-arm64.apk"))
+            require(p.url == "https://github.com/vanvan-program/zhili-android/releases/download/v$version/" + p.name)
+            require(p.step in listOf("queued","permission","ready") && p.size > 0 && UpdateCheck.normalizeSha256(p.digest) == p.digest)
+            p
+        }.getOrNull()
+    }
+}
+
 class JournalUpdates(private val context: Context) {
     private val prefs = context.getSharedPreferences("update-sources", Context.MODE_PRIVATE)
     private val worker = Executors.newSingleThreadExecutor()
     private val current = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-    private data class State(val phase: String = "idle", val message: String = "", val release: AppRelease? = null)
-    @Volatile private var state = State()
+    private data class State(val phase: String = "idle", val message: String = "", val release: AppRelease? = null, val source: String = "")
+    private var state = State()
+        set(value) {
+            if (field == value) return
+            field = value
+            (foreground as? Home)?.updateProgress(snapshot())
+        }
+    private var attempt = 0L
+    private var downloadTask: java.util.concurrent.Future<*>? = null
 
     private val main = Handler(Looper.getMainLooper())
     private var foreground: Activity? = null
@@ -107,32 +131,44 @@ class JournalUpdates(private val context: Context) {
     }
 
     init {
-        prefs.getString("pending", null)?.let { raw ->
-            val item = runCatching { JSONObject(raw) }.getOrNull()
-            val version = item?.optString("version").orEmpty()
-            if (item != null && UpdateCheck.isNewer(version, current)) {
-                val asset = ApkAsset(item.getString("name"), item.getString("url"), item.getString("digest"), item.getLong("size"))
-                val release = AppRelease(version, "v$version", "智理 $version", "", "", asset.url.substringBefore("/download/") + "/tag/v$version", asset)
-                val step = item.optString("step", "ready")
-                state = State("downloading", "正在核对已下载的安装包…", release)
-                worker.execute {
-                    val valid = UpdateInstaller.verifiedCache(context, version, asset)
-                    main.post {
-                        if (!valid) {
-                            prefs.edit().remove("pending").apply()
-                            state = State("available", "安装包缓存已失效，请重新下载。", release)
-                        } else {
-                            state = State(step, "安装包已就绪。", release)
-                            continueInstallation()
-                        }
-                    }
+        val pending = PendingUpdate.restore(prefs.all["pending"] as? String, current)
+        if (pending == null) prefs.edit().remove("pending").apply()
+        val keep = pending?.let { UpdateInstaller.cachedFile(context, it.version) }
+        worker.execute {
+            val cutoff = System.currentTimeMillis() - 7L * 86400000
+            java.io.File(context.cacheDir,"updates").listFiles()?.filter { it.isFile && it != keep &&
+                it.name.startsWith("zhili-") && it.extension == "apk" }?.forEach { it.delete() }
+            java.io.File(context.cacheDir,"update-transfers").listFiles()?.filter { it.isFile &&
+                it.name.endsWith(".part.apk") && it.lastModified() < cutoff }?.forEach { it.delete() }
+        }
+        if (pending != null) {
+            val asset = ApkAsset(pending.name, pending.url, pending.digest, pending.size)
+            val version = pending.version
+            val release = AppRelease(version, "v$version", "智理 $version", "", "",
+                asset.url.substringBefore("/download/") + "/tag/v$version", asset)
+            verify(release) {
+                state = State(pending.step, "安装包已就绪。", release)
+                continueInstallation()
+            }
+        }
+    }
+
+    private fun verify(release: AppRelease, valid: () -> Unit) {
+        state = state.copy(phase = "verifying", message = "正在核对安装包…", release = release)
+        worker.execute {
+            val ok = runCatching { UpdateInstaller.verifiedCache(context, release.version, requireNotNull(release.apk)) }.getOrDefault(false)
+            main.post {
+                if (ok) valid() else {
+                    prefs.edit().remove("pending").apply()
+                    state = state.copy(phase = "available", message = "安装包缓存已失效，请重新下载。")
                 }
-            } else prefs.edit().remove("pending").apply()
+            }
         }
     }
 
     fun resumed(activity: Activity) {
         foreground = activity
+        (activity as? Home)?.updateProgress(snapshot())
         continueInstallation()
     }
 
@@ -143,7 +179,7 @@ class JournalUpdates(private val context: Context) {
     fun snapshot(): JSONObject {
         val s = state
         return JSONObject().put("phase", s.phase).put("message", s.message)
-            .put("notes", s.release?.notes.orEmpty()).put("version", s.release?.version.orEmpty())
+            .put("source", s.source).put("notes", s.release?.notes.orEmpty()).put("version", s.release?.version.orEmpty())
             .put("query", prefs.getString("query", "auto"))
             .put("download", prefs.getString("download", "auto"))
             .put("apiMirrors", JSONArray(UpdateCheck.apiMirrors))
@@ -161,7 +197,7 @@ class JournalUpdates(private val context: Context) {
         prefs.edit().putString("query", query).putString("download", download).apply()
     }
 
-    private fun busy() = state.phase == "checking" || state.phase in listOf("downloading", "queued", "permission")
+    private fun busy() = state.phase == "checking" || state.phase in listOf("downloading", "queued", "permission", "verifying")
 
     fun check() {
         if (busy()) return
@@ -169,17 +205,18 @@ class JournalUpdates(private val context: Context) {
         val query = prefs.getString("query", "auto").orEmpty()
         state = State("checking", "正在查询正式版…")
         worker.execute {
-            state = try {
+            val result = try {
                 val found = JournalReleases.latest(current, query, "arm64-v8a" in android.os.Build.SUPPORTED_ABIS)
                 val version = found.release.version
                 when {
                     UpdateCheck.isNewer(version, current) ->
-                        State("available", "${found.source} · 发现智理 $version", found.release)
+                        State("available", "${found.source} · 发现智理 $version", found.release, if (found.mirrorOnly) "镜像 · " + found.source else "GitHub")
                     found.mirrorOnly ->
-                        State("idle", "镜像当前可见 $version，GitHub 暂未能确认最新版本。", found.release)
-                    else -> State("idle", "GitHub 最新正式版 $version，当前已安装 $current。", found.release)
+                        State("idle", "镜像当前可见 $version，GitHub 暂未能确认最新版本。", found.release,"镜像 · " + found.source)
+                    else -> State("idle", "GitHub 最新正式版 $version，当前已安装 $current。", found.release,"GitHub")
                 }
             } catch (e: Exception) { State("idle", e.localizedMessage ?: "查询失败，请重试") }
+            main.post { state = result }
         }
     }
 
@@ -189,8 +226,9 @@ class JournalUpdates(private val context: Context) {
         val asset = release.apk ?: return
         if (previous.phase != "available") return
         val source = prefs.getString("download", "auto").orEmpty()
-        state = State("downloading", if (source == "auto") "正在检测各下载源的响应速度…" else "正在连接下载源…", release)
-        worker.execute {
+        val token = ++attempt
+        state = previous.copy(phase = "downloading", message = if (source == "auto") "正在检测各下载源的响应速度…" else "正在连接下载源…")
+        downloadTask = worker.submit {
             try {
                 val result = UpdateInstaller.download(context, asset, release.version, source != UpdateCheck.GITHUB, source,
                     onStage = { stage ->
@@ -200,24 +238,32 @@ class JournalUpdates(private val context: Context) {
                             is UpdateInstaller.Stage.Verifying -> "正在校验安装包和签名…"
                             UpdateInstaller.Stage.Ready -> "安装包已就绪"
                         }
-                        state = State("downloading", message, release)
+                        main.post { if (token == attempt) state = previous.copy(phase = "downloading", message = message) }
                     })
                 when (result) {
                     is UpdateInstaller.Download.Ready -> main.post {
+                        if (token != attempt) return@post
                         savePending(release, "queued")
-                        state = State("queued", "校验通过，准备打开系统安装器…", release)
+                        state = previous.copy(phase = "queued", message = "校验通过，准备打开系统安装器…")
                         continueInstallation()
                     }
-                    is UpdateInstaller.Download.Failed -> state = previous.copy(message = result.message)
+                    is UpdateInstaller.Download.Failed -> main.post { if (token == attempt) state = previous.copy(message = result.message) }
                 }
-            } catch (e: Exception) { state = previous.copy(message = e.localizedMessage ?: "下载失败，请重试") }
+            } catch (e: Exception) { main.post { if (token == attempt) state = previous.copy(message = e.localizedMessage ?: "下载失败，请重试") } }
         }
     }
 
+    fun cancelDownload() {
+        if (state.phase != "downloading") return
+        attempt++
+        downloadTask?.cancel(true)
+        downloadTask = null
+        state = state.copy(phase = "available", message = "已取消下载，可继续下载。")
+    }
+
     fun install(activity: Activity) {
-        val release = state.release ?: return
         if (state.phase != "ready" || foreground !== activity) return
-        state = State("queued", "准备安装…", release)
+        state = state.copy(phase = "queued", message = "准备安装…")
         continueInstallation()
     }
 
@@ -244,9 +290,16 @@ class JournalUpdates(private val context: Context) {
             state = s.copy(phase = "ready", message = "需要安装权限，可点「继续安装」重试。")
             return
         }
-        savePending(release, "ready")
-        val opened = UpdateInstaller.install(activity, file)
-        state = s.copy(phase = "ready", message = if (opened) "已打开系统安装器。取消后可继续安装。"
-            else "无法打开系统安装器，请检查系统设置后重试。")
+        verify(release) {
+            val resumed = foreground
+            if (resumed == null || resumed.isFinishing || resumed.isDestroyed) {
+                state = s
+                return@verify
+            }
+            savePending(release, "ready")
+            val opened = UpdateInstaller.install(resumed, file)
+            state = s.copy(phase = "ready", message = if (opened) "已打开系统安装器。取消后可继续安装。"
+                else "无法打开系统安装器，请检查系统设置后重试。")
+        }
     }
 }

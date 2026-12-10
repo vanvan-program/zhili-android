@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.van.timetable.ui.timetable
 
+import androidx.compose.ui.res.painterResource
+import app.shiyu.journal.R
 import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -74,7 +76,7 @@ internal fun NextClassBar(s: Schedule, now: Instant, p: Preferences, nav: (Strin
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             Icon(
-                Icons.Outlined.NotificationsNone,
+                painterResource(R.drawable.ic_course_notifications_none),
                 null,
                 Modifier.size(14.dp),
                 tint = colors.blue,
@@ -176,7 +178,7 @@ internal fun ReturnToWeekChip(
                 Modifier.heightIn(min = 32.dp).padding(horizontal = 7.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Outlined.Today, null, Modifier.size(17.dp))
+                Icon(painterResource(R.drawable.ic_course_today), null, Modifier.size(17.dp))
             }
         } else {
             Text(

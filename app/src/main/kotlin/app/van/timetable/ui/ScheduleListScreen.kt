@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.van.timetable.ui
 
+import androidx.compose.ui.res.painterResource
+import app.shiyu.journal.R
 import android.content.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -40,7 +41,7 @@ fun ScheduleList(state: VanState, vm: VanViewModel, nav: (String) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(s.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     Box {
-                        IconButton(onClick = { expanded = true }) { Icon(Icons.Outlined.MoreHoriz, "更多课表操作") }
+                        IconButton(onClick = { expanded = true }) { Icon(painterResource(R.drawable.ic_course_more_horiz), "更多课表操作") }
                         DropdownMenu(expanded, onDismissRequest = { expanded = false }) {
                             fun act(block: () -> Unit) { expanded = false; block() }
                             if (!active) DropdownMenuItem(text = { Text("启用") }, onClick = { act { vm.prefs { it.copy(activeScheduleId = s.id) } } })

@@ -39,7 +39,8 @@ function navigateTab(id){
  if(id==='course'&&tab!=='course'&&calendarMode==='week'){
    const monday=day(-(day().getDay()+6)%7);
    const dates=weekdays.map((_,d)=>movedDate(monday,d));
-   const board=readOverview(monday,7);
+   const filters=agendaFilters(), journal=weekJournal(dates,agendaVisibility(filters));
+   const board=readOverview(monday,7,agendaSchedule,weekOptions(dates,journal,filters));
    weekOffset=(S.nativeTimetable&&!board)||board?.error||remainingThisWeek(new Date(),dates,board)?0:1;
  }
  nav(id);
@@ -117,11 +118,13 @@ document.addEventListener('touchstart',e=>{
  const target=e.target,area=swipeArea(target);
  if(!area)return;
  const p=e.touches[0];
+ if(p.clientX<24||p.clientX>innerWidth-24)return;
  const group=target.closest('#bottomNav,#view-course .segmented');
  touch={area,x:p.clientX,y:p.clientY,tab,surface:swipeSurface(area),group,selected:group?.querySelector('.active'),offset:0,dragging:false,held:false};
  const habit=target.closest('#todayHabitGrid .habit-btn');
  if(habit)touch.timer=setTimeout(()=>{
-   touch.held=true;editor(byId(habit.dataset.id));
+   const item=byId(habit.dataset.id);if(!item)return;
+   touch.held=true;editor(item);
  },550);
 },{passive:true});
 document.addEventListener('touchmove',e=>{
@@ -143,6 +146,7 @@ document.addEventListener('touchmove',e=>{
    }
    touch.surface.classList.add('swipe-dragging');
  }
+ if(e.cancelable)e.preventDefault();
  if(!swipeMotionEnabled())return;
  const reach=Math.min(96,innerWidth*.23);
  touch.offset=touch.origin+reach*dx/(reach+ax);
@@ -153,7 +157,7 @@ document.addEventListener('touchmove',e=>{
    touch.group.classList.add('swipe-tracking');
    touch.group.style.setProperty('--swipe-selection-x',progress+'%');
  }
-},{passive:true});
+},{passive:false});
 document.addEventListener('touchcancel',cancelTouch,{passive:true});
 document.addEventListener('touchend',e=>{
  if(!touch)return;

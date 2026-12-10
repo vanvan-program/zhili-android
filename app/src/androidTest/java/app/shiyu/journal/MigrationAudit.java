@@ -33,6 +33,7 @@ public final class MigrationAudit {
     public void pagerSeed(){
         var db=app.org.sql();db.beginTransaction();
         try{
+            pagerClean();
             for(int i=0;i<1500;i++){
                 var item=new Ledger.Item();item.title="分页125·"+i;item.category="分页125";item.kind="note";
                 item.detail="中文 搜索 "+i;item.metadata="{\"tags\":[\"百分%_号\"]}";app.db.save(item);

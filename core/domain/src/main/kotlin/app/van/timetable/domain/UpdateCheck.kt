@@ -45,7 +45,7 @@ data class ApkAsset(
  * 这里不发起网络请求，抓取由 app 模块负责，因此规则可以在 JVM 单元测试中直接验证。
  */
 object UpdateCheck {
-    const val REPO = "vanvan-program/van-schedule"
+    private const val REPO = "vanvan-program/zhili-android"
 
     private val stableTag = Regex("""[vV]?\d+(?:\.\d+){0,3}""")
     private val json = Json { ignoreUnknownKeys = true }
@@ -72,7 +72,7 @@ object UpdateCheck {
         return AppRelease(
             version = version,
             tag = tag,
-            title = dto.name?.trim()?.takeIf { it.isNotBlank() } ?: "van课表 $version",
+            title = dto.name?.trim()?.takeIf { it.isNotBlank() } ?: "智理 $version",
             notes = if (preserveMarkdown) dto.body.orEmpty() else releaseBodyText(dto.body),
             publishedAt = dto.publishedAt?.trim().orEmpty(),
             pageUrl = pageUrl,
@@ -87,28 +87,6 @@ object UpdateCheck {
                 !it.name.startsWith("van-ai-", ignoreCase = true)
         }
         return apks.firstOrNull { it.name.contains("arm64", ignoreCase = true) } ?: apks.firstOrNull()
-    }
-
-    /**
-     * 按发布约定推出安装包直链，供**拿不到附件列表**的渠道使用。
-     *
-     * 只有 GitHub API 会在响应里列出附件；发布动态（releases.atom）与「最新发布页」的跳转地址
-     * 都只有版本号。而 API 对未登录请求限制为每小时 60 次，很容易被限流——此时旧版本会退回
-     * 发布动态，于是明明附了安装包，界面却说「这次发布没有附带安装包」。
-     *
-     * 发布资源名是固定约定（`van-schedule-<版本>-arm64.apk`，见发布流程），所以可以按约定拼出
-     * 直链。**这不降低安全性**：下载后仍强制校验签名证书（`UpdateInstaller.verifyFile` 里的
-     * `sameSigner`），只有原签名发布、且能覆盖安装的包才会被接受；大小与 SHA-256 拿不到时
-     * 留空，由签名校验兜底。
-     */
-    fun conventionalApk(tag: String, version: String): ApkAsset? {
-        val cleanTag = tag.trim().trimEnd('/').takeIf { it.isNotEmpty() } ?: return null
-        val cleanVersion = normalizeVersion(version) ?: return null
-        val name = "van-schedule-$cleanVersion-arm64.apk"
-        return ApkAsset(
-            name = name,
-            url = "https://github.com/$REPO/releases/download/$cleanTag/$name",
-        )
     }
 
     /** 把 `sha256:abcd…` 形式的摘要规范化成 64 位小写十六进制；无法识别时返回 null。 */
@@ -167,85 +145,6 @@ object UpdateCheck {
             if (a != b) return a > b
         }
         return false
-    }
-
-    /**
-     * 解析 GitHub 的发布动态（releases.atom），取第一条使用正式版本号的发布。
-     * 发布动态不需要登录，也没有 API 的按小时限流。
-     */
-    fun parseAtomRelease(xml: String): AppRelease? =
-        Regex("<entry>(.*?)</entry>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-            .findAll(xml)
-            .firstNotNullOfOrNull { parseAtomEntry(it.groupValues[1]) }
-
-    private fun parseAtomEntry(entry: String): AppRelease? {
-        // 只认发布动态里的 <link> 标签，避免更新说明正文里出现其他 releases/tag 链接时误判。
-        val pageUrl =
-            Regex("<link[^>]*href=\"([^\"]*/releases/tag/[^\"]+)\"")
-                .find(entry)
-                ?.groupValues
-                ?.get(1)
-                ?: return null
-        val tag =
-            pageUrl.substringAfterLast("/tag/").substringBefore('?').substringBefore('#').trimEnd('/')
-        if (!stableTag.matches(tag)) return null
-        val version = normalizeVersion(tag) ?: return null
-        val title =
-            Regex("<title>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-                .find(entry)
-                ?.groupValues
-                ?.get(1)
-                ?.let(::decodeEntities)
-                ?.trim()
-                .orEmpty()
-        val publishedAt =
-            Regex("<updated>(.*?)</updated>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-                .find(entry)
-                ?.groupValues
-                ?.get(1)
-                ?.trim()
-                .orEmpty()
-        val content =
-            Regex("<content[^>]*>(.*?)</content>", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
-                .find(entry)
-                ?.groupValues
-                ?.get(1)
-                .orEmpty()
-        return AppRelease(
-            version = version,
-            tag = tag,
-            title = title.ifBlank { "van课表 $version" },
-            notes = htmlToText(content),
-            publishedAt = publishedAt,
-            pageUrl = pageUrl,
-            // 发布动态不列附件，但资源名是固定约定，按约定拼出直链，别让应用内更新白废掉。
-            apk = conventionalApk(tag, version),
-        )
-    }
-
-    /**
-     * 从发布页跳转后的地址取出最新版本，例如
-     * `https://github.com/vanvan-program/van-schedule/releases/tag/v0.3.3`。
-     * 这条路径只有版本号和下载页，没有更新说明。
-     */
-    fun parseLatestPageUrl(url: String): AppRelease? {
-        val marker = "/releases/tag/"
-        val clean = url.trim().substringBefore('#')
-        val index = clean.indexOf(marker)
-        if (index < 0) return null
-        val tag = clean.substring(index + marker.length).substringBefore('?').trimEnd('/')
-        if (!stableTag.matches(tag)) return null
-        val version = normalizeVersion(tag) ?: return null
-        val pageUrl = clean.substring(0, index + marker.length) + tag
-        return AppRelease(
-            version = version,
-            tag = tag,
-            title = "van课表 $version",
-            notes = "",
-            publishedAt = "",
-            pageUrl = pageUrl,
-            apk = conventionalApk(tag, version),
-        )
     }
 
     /**

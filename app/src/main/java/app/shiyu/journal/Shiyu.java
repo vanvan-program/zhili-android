@@ -25,34 +25,43 @@ public class Shiyu extends app.shiyu.journal.ScheduleApplication {
             stage=value;
             main.post(()->{if(current==this&&observer!=null)observer.run();});
         }
+        void preview(String body){
+            if(current!=this)throw new CancellationException();
+            String text=ChatStream.preview(body);
+            if(!text.isEmpty())main.post(()->{
+                if(current==this && previewObserver!=null)previewObserver.accept(turn,text);
+            });
+        }
         synchronized void attach(java.net.HttpURLConnection http){
             if(current!=this)throw new CancellationException();
             connection=http;
         }
         synchronized void detach(){connection=null;}
         synchronized void stop(){
-            future.cancel(true);
+            if(future!=null)future.cancel(true);
             if(connection!=null){
                 java.net.HttpURLConnection http=connection;
                 new Thread(http::disconnect,"zhili-disconnect").start();
             }
         }
     }
-    void cancel(long turn){
+    synchronized void cancel(long turn){
         Generation job=current;
         if(job==null||job.turn!=turn)return;
         db.status(turn,"已停止整理");current=null;job.stop();changed();
     }
     JournalUpdates updates;
+    final ExecutorService composerWriter=Executors.newSingleThreadExecutor();
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     final Handler main=new Handler(Looper.getMainLooper());
     Runnable observer;
+    java.util.function.BiConsumer<Long,String> previewObserver;
     private int alarmAccess=-1;
     void refreshAlarms(){
         int access=(Bells.permitted(this)?1:0) | (Bells.precise(this)?2:0);
         if(access==alarmAccess)return;
         alarmAccess=access;
-        if((access&1)!=0)Bells.restore(this);
+        if((access&1)!=0)Bells.restoreAsync(this);
     }
     @Override public void onCreate() {
         super.onCreate(); db=new Ledger(this); keys=new Keys(this);vision=new Keys(this,"vision");org=new Organizer(this);
@@ -66,10 +75,13 @@ public class Shiyu extends app.shiyu.journal.ScheduleApplication {
         app.van.timetable.ai.NoticeAlarms.INSTANCE.onOpen(this);
     }
     private void cleanSharedImages(){
+        long cutoff=System.currentTimeMillis()-7L*24*60*60*1000;
+        java.io.File[] stale=getCacheDir().listFiles(f->f.isFile() && f.lastModified()<cutoff &&
+            f.getName().matches("(?:zhili-(?:import|backup)-[A-Za-z0-9-]+[.]zip|migration-[A-Za-z0-9-]+[.]db(?:-wal|-shm|-journal)?)"));
+        if(stale!=null)for(java.io.File f:stale)f.delete();
         java.io.File dir=new java.io.File(getFilesDir(),"shared-images");
         java.io.File[] files=dir.listFiles();
-        if(files==null)return;
-        long cutoff=System.currentTimeMillis()-7L*24*60*60*1000;
+        if(files==null)files=new java.io.File[0];
         java.util.Set<String> keep=new java.util.HashSet<>();
         keep.add(db.composer().uri());
         android.content.SharedPreferences inbox=getSharedPreferences("incoming-shares",0);
@@ -86,7 +98,7 @@ public class Shiyu extends app.shiyu.journal.ScheduleApplication {
                 !keep.contains(androidx.core.content.FileProvider.getUriForFile(this,getPackageName()+".files",file).toString()))file.delete();
         }
     }
-    void changed(){ if(observer!=null) observer.run(); BoardWidget.refresh(this);}
+    void changed(){ main.post(()->{if(observer!=null)observer.run();}); BoardWidget.refresh(this);}
     void send(String body,long retry,String uri,String mime,String name,boolean organize){
         send(body,retry,uri,mime,name,organize,false);
     }
@@ -100,7 +112,7 @@ public class Shiyu extends app.shiyu.journal.ScheduleApplication {
             turn=retry!=0?retry:db.beginTurn(body,organize && body.equals("请批量整理近期对话中尚未归档、尚未生成待确认卡的事项。"));
             db.status(turn,"pending");
             if(retry==0){
-                db.setComposerFile("","","");
+                if(fromComposer||!uri.isEmpty())db.setComposerFile("","","");
                 if(fromComposer)db.setComposerText("",0);
             }
             if(!uri.isEmpty())sql.execSQL("INSERT OR REPLACE INTO attachment VALUES(?,?,?,?)",new Object[]{turn,uri,mime,name});
@@ -132,11 +144,11 @@ public class Shiyu extends app.shiyu.journal.ScheduleApplication {
                 else if(remote||visual)result=Mind.ask(visual?vision:keys,db,prompt,turn,options.optString("prompt","高效秘书"),
                         pictures,organize,job,options.optBoolean("modelSchedule")?timetable:null);
                 else result=Pocket.capture(prompt,turn,db);
-                main.post(()->{if(current==job)apply(turn,result);});
+                synchronized(Shiyu.this){if(current==job)apply(turn,result);}
             } catch(Exception e) {
                 String problem=e instanceof SocketTimeoutException?"接口响应超时":e instanceof java.io.IOException && e.getMessage()!=null && e.getMessage().matches(".*(接口|密钥|权限|请求受限).*")?e.getMessage():"无法连接模型，请检查网络与接口设置";
                 if(e instanceof IllegalArgumentException && e.getMessage()!=null)problem=e.getMessage();
-                String message=problem;main.post(()->{if(current==job)fail(turn,message);});
+                synchronized(Shiyu.this){if(current==job)fail(turn,problem);}
             }
         });
         changed();

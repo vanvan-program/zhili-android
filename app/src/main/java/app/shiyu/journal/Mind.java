@@ -75,13 +75,13 @@ final class Mind {
         ModelContext.Packed packed=budget.pack(false);
         boolean shortened=false;
         String body;
-        try{body=complete(config,request(config,packed.messages()),100000,job);}
+        try{body=complete(config,request(config,packed.messages()).put("stream",job!=null),100000,job);}
         catch(ContextExceeded tooLong){
             ModelContext.Packed smaller=budget.pack(true);
             if(smaller.optionalSize()>=packed.optionalSize())throw tooLong;
             if(job!=null)job.phase("正在缩短附加资料并重试");
             packed=smaller;shortened=true;
-            body=complete(config,request(config,packed.messages()),100000,job);
+            body=complete(config,request(config,packed.messages()).put("stream",job!=null),100000,job);
         }
         Result result=decodeReply(config,db,input,turn,pictures,organize,job,current,reference,context,rules,body,packed.allowed(),shortened);
         if(agendaLookup && result.items().isEmpty() && context!=null && !context.getDateRange().isEmpty())
@@ -183,12 +183,12 @@ final class Mind {
         if(job!=null)job.phase("正在等待模型回复");
         String answer;
         try{
-            try{answer=ArrangementReply.visible(complete(config,request(config,messages),100000,job));}
+            try{answer=ArrangementReply.visible(complete(config,request(config,messages).put("stream",job!=null),100000,job));}
             catch(ContextExceeded limit){
                 JSONArray smaller=archiveMessages(rules,question,records,true);
                 if(smaller.getJSONObject(1).getString("content").length()>=messages.getJSONObject(1).getString("content").length())throw limit;
                 if(job!=null)job.phase("正在缩短附加资料并重试");
-                answer=ArrangementReply.visible(complete(config,request(config,smaller),100000,job));
+                answer=ArrangementReply.visible(complete(config,request(config,smaller).put("stream",job!=null),100000,job));
             }
         }catch(IOException unavailable){
             String reason=unavailable instanceof ContextExceeded?"模型的上下文仍放不下本轮资料，请分段提问。":"模型暂时无法回答。";
@@ -210,7 +210,11 @@ final class Mind {
         return new Result(reply+"\n\n智理已按你的原话生成提醒卡，点「存入」后才会安排通知。",Collections.singletonList(reminder));
     }
     private static String complete(Keys.Connection config,JSONObject request,int timeout,Shiyu.Generation job)throws Exception {
-        JSONObject response=requestJson(config.endpoint(),config.token(),request,timeout,job);
+        JSONObject response;
+        try{response=requestJson(config.endpoint(),config.token(),request,timeout,job);}
+        catch(StreamUnsupported ignored){
+            response=requestJson(config.endpoint(),config.token(),request.put("stream",false),timeout,job);
+        }
         return app.van.timetable.ai.ChatReply.text(response);
     }
     static JSONArray listModels(Keys.Connection config)throws Exception {
@@ -246,32 +250,40 @@ final class Mind {
     private static final class ContextExceeded extends IOException {
         ContextExceeded(){super("接口上下文已满，请把本轮文字或附件分段发送。");}
     }
-    private static boolean exceedsContext(HttpURLConnection http)throws IOException{
+    private static final class StreamUnsupported extends IOException {}
+    private static String errorText(HttpURLConnection http)throws IOException{
         try(InputStream in=http.getErrorStream()){
-            if(in==null)return false;
+            if(in==null)return "";
             byte[] b=new byte[8192];int n=0,k;
             while(n<b.length && (k=in.read(b,n,b.length-n))>0)n+=k;
-            String text=new String(b,0,n,StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+            return new String(b,0,n,StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+        }
+    }
+    private static boolean exceedsContext(String text){
             return text.contains("context_length_exceeded") || text.contains("maximum context length") ||
                 text.contains("exceeds the context window") || text.contains("context window exceeded") ||
                 text.contains("prompt is too long") || text.contains("input is too long") || text.contains("上下文长度超过");
-        }
     }
     private static JSONObject requestJson(URL url,String token,JSONObject body,int readTimeout,Shiyu.Generation job)throws Exception {
         HttpURLConnection http=(HttpURLConnection)url.openConnection();
         try{
             if(job!=null)job.attach(http);
             http.setConnectTimeout(15000);http.setReadTimeout(readTimeout);http.setInstanceFollowRedirects(false);
-            http.setRequestProperty("Accept","application/json");
+            boolean stream=body!=null&&body.optBoolean("stream");
+            http.setRequestProperty("Accept",stream?"text/event-stream, application/json":"application/json");
             if(!token.isEmpty())http.setRequestProperty("Authorization","Bearer "+token);
             if(body!=null){
                 http.setRequestMethod("POST");http.setDoOutput(true);
                 http.setRequestProperty("Content-Type","application/json; charset=utf-8");
-                try(OutputStream stream=http.getOutputStream()){stream.write(body.toString().getBytes(StandardCharsets.UTF_8));}
+                try(OutputStream output=http.getOutputStream()){output.write(body.toString().getBytes(StandardCharsets.UTF_8));}
             }
             int code=http.getResponseCode();
             if(code<200||code>=300){
-                if(body!=null && (code==400||code==413||code==422) && exceedsContext(http))throw new ContextExceeded();
+                if(body!=null && (code==400||code==413||code==422||code==415)){
+                    String error=errorText(http);
+                    if(exceedsContext(error))throw new ContextExceeded();
+                    if(stream && (code==415||error.contains("stream")))throw new StreamUnsupported();
+                }
                 String hint=switch(code){
                     case 400,422 -> "服务商拒绝请求格式，请核对模型和输入类型";
                     case 401 -> "密钥无效，请检查是否属于当前服务商及地域";
@@ -282,6 +294,11 @@ final class Mind {
                     default -> code<400?"接口要求重定向，请填写最终地址":code>=500?"服务商暂时不可用，请稍后重试":"请求未被接受";
                 };
                 throw new IOException("接口 HTTP "+code+" · "+hint);
+            }
+            if(stream && http.getContentType()!=null && http.getContentType().toLowerCase(Locale.ROOT).startsWith("text/event-stream")){
+                try(Reader reader=new InputStreamReader(http.getInputStream(),StandardCharsets.UTF_8)){
+                    return ChatStream.read(reader,job==null?null:job::preview);
+                }
             }
             StringBuilder response=new StringBuilder();
             try(Reader reader=new InputStreamReader(http.getInputStream(),StandardCharsets.UTF_8)){

@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.van.timetable.ui
 
+import androidx.compose.ui.res.painterResource
+import app.shiyu.journal.R
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,7 +30,7 @@ internal fun ClockRangeField(
     val label = if (optional) "调整上课时间" else "自定义上课时间"
     Text(label, style = MaterialTheme.typography.labelLarge)
     OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) {
-        Icon(Icons.Outlined.Schedule, contentDescription = null)
+        Icon(painterResource(R.drawable.ic_course_schedule), contentDescription = null)
         Spacer(Modifier.width(8.dp))
         Text(if (optional && start.isBlank() && end.isBlank()) "沿用课程原时间" else "$start – $end")
     }

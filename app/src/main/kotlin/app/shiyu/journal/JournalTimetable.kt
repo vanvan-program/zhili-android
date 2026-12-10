@@ -98,8 +98,10 @@ class JournalTimetable(private val app: Shiyu) {
                     schedule = Schedule(id=target, name="我的课表", week1Monday=monday.toString(),
                         zone=ZoneId.systemDefault().id, source="智理归档")
                 }
+                val updated = try { merge(schedule, id, input, link?.let { JSONObject(it.input) }) }
+                    catch (e: java.time.DateTimeException) { Log.w("JournalTimetable","跳过课程 $id 的无效时刻",e); continue }
+                    catch (e: org.json.JSONException) { Log.w("JournalTimetable","跳过课程 $id 的无效字段",e); continue }
                 if (prefs.activeScheduleId == null) activate = target
-                val updated = merge(schedule, id, input, link?.let { JSONObject(it.input) })
                 store.save(updated)
                 val receipt = JournalLink(id, target, input.toString())
                 dao.putLink(receipt)
@@ -234,7 +236,7 @@ class JournalTimetable(private val app: Shiyu) {
         if(input.length>120 || !ScheduleLanguage.singleTimeQuestion(input))return null
         val range=ScheduleLanguage.sections(input) ?: return null
         val s=activeForChat()?.first ?: return "暂时读不到当前课表。请在「日程 → 课程工具」选好课表并检查节次作息，再问我。"
-        val today=Instant.ofEpochMilli(at).atZone(ZoneId.of(s.zone)).toLocalDate()
+        val today=Instant.ofEpochMilli(at).atZone(scheduleZone(s.zone)).toLocalDate()
         val groups=ScheduleLanguage.dates(input,today,1).groupBy { date ->
             ScheduleLanguage.timeRange(CourseEngine.routine(s,date),range) ?: "作息表未设置这些节次"
         }
@@ -272,7 +274,7 @@ class JournalTimetable(private val app: Shiyu) {
         var sectionTimes=""
         val courses=if(active==null) "未读取到当前课表，不能确定节次时间或课程。" else {
             val (s,prefs)=active
-            val days=ScheduleLanguage.dates(input,instant.atZone(ZoneId.of(s.zone)).toLocalDate())
+            val days=ScheduleLanguage.dates(input,instant.atZone(scheduleZone(s.zone)).toLocalDate())
             if(requested!=null)sectionTimes=days.joinToString("\n") { day ->
                 val times=ScheduleLanguage.timeRange(CourseEngine.routine(s,day),requested) ?: "未设置"
                 "$day 第${requested.first}至${requested.last}节 $times（${s.zone}）"
@@ -294,7 +296,7 @@ class JournalTimetable(private val app: Shiyu) {
         val (all,prefs)=state ?: return emptyList()
         val s=all.find { it.id==prefs.activeScheduleId } ?: return emptyList()
         if(!prefs.reminders)return emptyList()
-        val zone=ZoneId.of(s.zone)
+        val zone=scheduleZone(s.zone)
         return ReminderPlan.upcoming(s,Instant.ofEpochMilli(now).atZone(zone).toLocalDate(),zone,
             prefs.leadMinutes,3,prefs.globalDayOverrides).map { WidgetLine(it.at.toEpochMilli(),it.occurrence.course.name) }
             .filter { it.due in now until until }

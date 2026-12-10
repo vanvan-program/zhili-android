@@ -12,6 +12,17 @@ class JournalReleasesTest {
           "browser_download_url":"$repo/download/v$version/zhili-$version.apk"}]}
     """.trimIndent()
 
+    @Test fun pendingRecoveryRejectsIncompleteObsoleteAndUntrustedFields() {
+        val digest="ab".repeat(32)
+        val valid="""{"step":"queued","version":"1.3","name":"zhili-1.3.apk","size":99,"digest":"$digest","url":"$repo/download/v1.3/zhili-1.3.apk"}"""
+        assertEquals("queued",PendingUpdate.restore(valid,"1.2")?.step)
+        for (raw in listOf(null,"{","{}",valid.replace("name","other"),valid.replace("99","false"),
+            valid.replace("queued","install"),valid.replace("github.com","example.org"),valid.replace(digest,"bad"))) {
+            assertNull(PendingUpdate.restore(raw,"1.2"))
+        }
+        assertNull(PendingUpdate.restore(valid,"1.3"))
+    }
+
     @Test fun githubMarkdownReachesSettingsVerbatim() {
         val notes = "    preformatted\n\n- one\n  - two\n\n~~~html\n<p>sample</p>\n~~~\n"
         val raw = release("1.2.7").replace("\"assets\"", "\"body\":\"" + notes.replace("\n", "\\n") + "\",\"assets\"")

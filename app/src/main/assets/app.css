@@ -1234,3 +1234,5 @@
       color: var(--bg-card);
       border-color: var(--text-primary);
     }
+
+.search-box input:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }

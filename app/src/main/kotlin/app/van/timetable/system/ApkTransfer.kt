@@ -32,14 +32,20 @@ internal fun transferApk(
     partial: File,
     hasNext: Boolean,
     nowMs: () -> Long = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) },
+    open: (URL) -> javax.net.ssl.HttpsURLConnection = { it.openConnection() as javax.net.ssl.HttpsURLConnection },
     progress: (Long, Long?) -> Unit,
 ): Boolean {
     var offset = if (asset.sha256 != null) partial.length() else 0L
     val expectedSize = asset.size
     if (expectedSize != null && offset >= expectedSize) offset = 0
+    var url = URL(source)
+    var redirects = 0
     while (true) {
-        val conn = URL(source).openConnection() as HttpURLConnection
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+        if (url.protocol != "https" || url.userInfo != null || url.host.isBlank()) throw IOException("下载地址必须使用 HTTPS")
+        val conn = open(url)
         try {
+            conn.instanceFollowRedirects = false
             conn.connectTimeout = 8_000
             conn.readTimeout = if (hasNext) 8_000 else 30_000
             conn.useCaches = false
@@ -48,6 +54,11 @@ internal fun transferApk(
             conn.setRequestProperty("User-Agent", "zhili/$version")
             if (offset > 0) conn.setRequestProperty("Range", "bytes=$offset-")
             val status = conn.responseCode
+            if (status in listOf(301, 302, 303, 307, 308)) {
+                if (++redirects > 5) throw IOException("下载地址跳转次数过多")
+                url = URL(url, conn.getHeaderField("Location") ?: throw IOException("缺少下载跳转地址"))
+                continue
+            }
             val append = status == HttpURLConnection.HTTP_PARTIAL
             var rangeTotal: Long? = null
             if (append || status == 416) {
@@ -81,6 +92,7 @@ internal fun transferApk(
                 FileOutputStream(partial, append).use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (true) {
+                        if (Thread.currentThread().isInterrupted) throw InterruptedException()
                         val count = input.read(buffer)
                         if (count < 0) break
                         written += count

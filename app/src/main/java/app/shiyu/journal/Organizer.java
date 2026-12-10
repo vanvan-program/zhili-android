@@ -51,6 +51,7 @@ final class Organizer {
         String[] bounds={Long.toString(session),Long.toString(from),Long.toString(through)};
         return new JSONObject().put("messages",messages).put("earlier",earlier)
                 .put("links",rows("SELECT * FROM message_item WHERE message_id IN "+page+" ORDER BY rowid",bounds))
+                .put("linkedItems",items("id IN (SELECT item_id FROM message_item WHERE message_id IN "+page+")",bounds))
                 .put("attachments",rows("SELECT message,name,mime,(uri='') AS missing FROM attachment WHERE message IN "+page,bounds));
     }
     JSONArray sessions(long before)throws JSONException{
@@ -64,6 +65,23 @@ final class Organizer {
         return rows("SELECT id,role,at,session_id,substr(body,max(1,instr(lower(body),lower(?))-24),120) AS excerpt "+
                 "FROM msg WHERE id<? AND instr(lower(body),lower(?))>0 ORDER BY id DESC LIMIT 41",term,Long.toString(before),term);
     }
+    JSONArray items(String where,String... args)throws JSONException{
+        JSONArray result=new JSONArray();
+        for(Ledger.Item i:db.list(where,args))result.put(json(i));
+        return result;
+    }
+    private static final String IN_DATES="(agenda_first<=? AND agenda_last>=?) OR (agenda_first IS NULL AND due>=? AND due<?)";
+    JSONArray agendaDates(LocalDate from,LocalDate to,boolean active)throws JSONException{
+        ZoneId zone=ZoneId.systemDefault();
+        String where=IN_DATES;
+        if(active)where+=" OR (done=0 AND (kind IN ('task','checklist','course','habit') OR due>0 OR agenda_first<=?))"+
+                " OR id=(SELECT MAX(id) FROM item WHERE kind='idea')";
+        List<String> args=new ArrayList<>(Arrays.asList(to.toString(),from.toString(),
+                Long.toString(from.atStartOfDay(zone).toInstant().toEpochMilli()),
+                Long.toString(to.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli())));
+        if(active)args.add(LocalDate.now().toString());
+        return items(where,args.toArray(new String[0]));
+    }
     JSONObject snapshot(long requestedSession,long through,int limit,long knownRevision)throws Exception {
         Shiyu.Generation job=app.current;
         long revision=android.database.DatabaseUtils.longForQuery(sql(),"SELECT value FROM archive_revision",null);
@@ -72,8 +90,11 @@ final class Organizer {
         if(session!=current && android.database.DatabaseUtils.longForQuery(sql(),"SELECT EXISTS(SELECT 1 FROM msg WHERE session_id=?)",new String[]{Long.toString(session)})==0)session=current;
         JSONObject state=messagePage(session,through,limit).put("session",session).put("currentSession",current).put("itemRevision",revision);
         if(revision!=knownRevision){
-            JSONArray items=new JSONArray();for(Ledger.Item i:db.list("1"))items.put(json(i));
-            state.put("items",items);
+            LocalDate today=LocalDate.now();
+            LocalDate from=today.minusDays(14),to=today.plusDays(35);
+            state.put("items",agendaDates(from,to,true)).put("agendaFrom",from.toString()).put("agendaTo",to.toString())
+                .put("allCategories",rows("SELECT category AS name,COUNT(*) AS count FROM item GROUP BY category"))
+                .put("totalItems",android.database.DatabaseUtils.queryNumEntries(sql(),"item"));
         }
         return state
             .put("drafts",rows("SELECT d.*,m.session_id FROM draft d JOIN msg m ON m.id=d.source ORDER BY d.id"))
@@ -156,9 +177,12 @@ final class Organizer {
         db.save(i);Bells.sync(app,i);
     }
     void recurring(Ledger.Item i,long after)throws JSONException{
+        recurring(i,after,ZoneId.systemDefault(),options().optString("semester"));
+    }
+    static void recurring(Ledger.Item i,long after,ZoneId zone,String semesterStart)throws JSONException{
         JSONObject m=object(i.metadata);String clock=m.optString("clock");i.due=0;if(i.done||clock.isEmpty())return;
-        LocalTime time=LocalTime.parse(clock);ZoneId zone=ZoneId.systemDefault();LocalDate start=Instant.ofEpochMilli(after).atZone(zone).toLocalDate();
-        LocalDate semester=LocalDate.parse(options().optString("semester",start.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)).toString())).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        LocalTime time=LocalTime.parse(clock);LocalDate start=Instant.ofEpochMilli(after).atZone(zone).toLocalDate();
+        LocalDate semester=(semesterStart.isEmpty()?start:LocalDate.parse(semesterStart)).with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
         for(int d=0;d<380;d++){
             LocalDate date=start.plusDays(d);int day=date.getDayOfWeek().getValue();
             if(i.kind.equals("course")){

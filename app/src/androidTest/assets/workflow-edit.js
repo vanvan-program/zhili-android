@@ -11,6 +11,13 @@ $('#sheetForm').requestSubmit();
 let checks=byId(record.id).checks;
 assert(checks.length===2&&checks[0].done&&!checks[1].done&&checks[0].id!==checks[1].id,'duplicate states');
 const savedId=checks[0].id;
+editor(byId(record.id));
+const kind=sheet.querySelector('[name=kind]');
+sheet.querySelector('[name=checkText]').value='切换后保留';
+for(const value of ['habit','checklist']){kind.value=value;kind.dispatchEvent(new Event('change',{bubbles:true}));
+ if(value==='habit')assert(sheet.querySelector('[name=clock]').nextElementSibling.classList.contains('journal-choice'),'custom time picker');}
+assert(sheet.querySelector('[name=checkText]').value==='切换后保留','kind draft retention');
+closeSheet();
 editor(byId(record.id));const first=sheet.querySelector('.check-edit-row');
 first.querySelector('textarea').value='读数';first.querySelector('[data-check-action=down]').click();
 $('#sheetForm').requestSubmit();
@@ -31,5 +38,5 @@ try{
 const target=S.items.find(i=>i.title==='QA1221 测速');
 api('edit',{item:{kind:'note',title:'QA1221 并发新增',category:'QA编辑'}});
 action('toggle',target.id);
-assert(S.items.some(i=>i.title==='QA1221 并发新增'),'revision mismatch recovery');
+assert(api('exportItems',{category:'QA编辑'}).some(i=>i.title==='QA1221 并发新增')&&S.itemRevision===api('state',{}).itemRevision,'revision mismatch recovery');
 return 'duplicate state, rename, reorder, MD/CSV timing, stale revision recovery passed';

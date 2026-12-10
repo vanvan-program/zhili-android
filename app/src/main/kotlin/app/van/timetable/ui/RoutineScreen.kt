@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.van.timetable.ui
 
+import androidx.compose.ui.res.painterResource
+import app.shiyu.journal.R
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -90,7 +92,7 @@ fun Routines(s: Schedule, onSave: (Schedule) -> Unit) {
                 if (sections.size <= required) error = "已有课程使用第${required}节，请先调整课程后再减少节数。"
                 else change(sections.dropLast(1))
             }, modifier = Modifier.testTag("remove-routine-section"), enabled = sections.size > 1) {
-                Icon(Icons.Outlined.Remove, "减少一节")
+                Icon(painterResource(R.drawable.ic_course_remove), "减少一节")
             }
             IconButton(onClick = {
                 val start = LocalTime.parse(sections.last().end).toSecondOfDay() / 60 + 10
@@ -109,7 +111,7 @@ fun Routines(s: Schedule, onSave: (Schedule) -> Unit) {
                         Modifier.weight(1f),
                     )
                     Text("${section.start}–${section.end}", color = LocalVan.current.muted)
-                    Icon(Icons.Outlined.ChevronRight, contentDescription = "编辑第${section.number}节")
+                    Icon(painterResource(R.drawable.ic_course_chevron_right), contentDescription = "编辑第${section.number}节")
                 }
             }
         }

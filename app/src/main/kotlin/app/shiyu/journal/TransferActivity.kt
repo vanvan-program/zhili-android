@@ -45,7 +45,9 @@ internal class TransferModel(application: Application) : AndroidViewModel(applic
         status.value = TransferStatus(message, busy = true)
         viewModelScope.launch {
             status.value = withContext(Dispatchers.IO) {
-                try { synchronized(ioLock) { block() } } catch (e: Exception) { TransferStatus(e.localizedMessage ?: "文件读取失败，请重新选择。") }
+                synchronized(ioLock) {
+                    try { block() } catch (e: Exception) { discard(); TransferStatus(e.localizedMessage ?: "文件读取失败，请重新选择。") }
+                }
             }
         }
     }
@@ -68,7 +70,7 @@ internal class TransferModel(application: Application) : AndroidViewModel(applic
         return TransferStatus(prepared!!.summary(), preview = true)
     }
     fun read(uri: Uri) = work("正在核验备份内容…") {
-        source?.delete()
+        discard()
         val file = File.createTempFile("zhili-import-", ".zip", app.cacheDir)
         source = file
         requireNotNull(app.contentResolver.openInputStream(uri)).use { input ->
@@ -85,10 +87,15 @@ internal class TransferModel(application: Application) : AndroidViewModel(applic
     fun restore() = work("正在恢复数据和提醒…") {
         val file = requireNotNull(source)
         JournalTransfer.restore(app,file,requireNotNull(prepared))
+        discard()
         TransferStatus("恢复完成。请检查新设备的通知和准时提醒权限，在需要使用 AI 时填写密钥。", done = true)
     }
+    private fun discard() {
+        prepared?.close(); prepared = null
+        source?.delete(); source = null
+    }
     override fun onCleared() {
-        app.scope.launch { synchronized(ioLock) { prepared?.close();source?.delete() } }
+        app.scope.launch { synchronized(ioLock) { discard() } }
     }
 }
 

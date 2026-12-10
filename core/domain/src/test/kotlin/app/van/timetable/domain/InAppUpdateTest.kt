@@ -90,7 +90,7 @@ class InAppUpdateTest {
         assertNull(release.apk)
         assertEquals("0.5.0", release.version)
         // 没有 html_url 时按标签拼出发布页
-        assertEquals("https://github.com/vanvan-program/van-schedule/releases/tag/v0.5.0", release.pageUrl)
+        assertEquals("https://github.com/vanvan-program/zhili-android/releases/tag/v0.5.0", release.pageUrl)
     }
 
     @Test fun unparseableJsonReturnsNull() {
@@ -183,12 +183,6 @@ class InAppUpdateTest {
             """{"tag_name":"v1.2.0","prerelease":true}""", """{"tag_name":"v1.2.0-beta.1"}""")) {
             assertNull(UpdateCheck.parseLatestReleaseJson(value))
         }
-    }
-
-    @Test fun feedSkipsBetaAndStillFindsStableRelease() {
-        val base = "https://github.com/vanvan-program/van-schedule/releases/tag"
-        val feed = """<feed><entry><link href="$base/v1.3-beta"/></entry><entry><link href="$base/v1.2"/></entry></feed>"""
-        assertEquals("1.2", UpdateCheck.parseAtomRelease(feed)?.version)
     }
 
     @Test fun downloadSourcesHonoursOptOut() {

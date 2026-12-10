@@ -24,7 +24,23 @@ final class Media {
             if(size.outWidth<1||size.outHeight<1)throw new IllegalArgumentException("无法读取此图片");
             BitmapFactory.Options opt=new BitmapFactory.Options();opt.inSampleSize=1;
             while(Math.max(size.outWidth,size.outHeight)/opt.inSampleSize>EDGE*1.5)opt.inSampleSize*=2;
-            try(InputStream in=c.getContentResolver().openInputStream(file)){add(pictures,BitmapFactory.decodeStream(in,null,opt));}
+            Matrix transform=new Matrix();
+            try(InputStream in=c.getContentResolver().openInputStream(file)){
+                if(in!=null){
+                    var exif=new androidx.exifinterface.media.ExifInterface(in);
+                    if(exif.isFlipped())transform.postScale(-1,1);
+                    transform.postRotate(exif.getRotationDegrees());
+                }
+            }catch(IOException ignored){ /* Images without readable EXIF retain their encoded orientation. */ }
+            try(InputStream in=c.getContentResolver().openInputStream(file)){
+                Bitmap bitmap=BitmapFactory.decodeStream(in,null,opt);
+                if(bitmap!=null&&!transform.isIdentity()){
+                    Bitmap corrected=Bitmap.createBitmap(bitmap,0,0,bitmap.getWidth(),bitmap.getHeight(),transform,true);
+                    if(corrected!=bitmap)bitmap.recycle();
+                    bitmap=corrected;
+                }
+                add(pictures,bitmap);
+            }
         }else if(mime.equals("application/pdf")){
             try(ParcelFileDescriptor fd=c.getContentResolver().openFileDescriptor(file,"r");PdfRenderer pdf=new PdfRenderer(fd)){
                 if(pdf.getPageCount()>8)throw new IllegalArgumentException("请截取要整理的 PDF 页面，每次最多 8 页");
@@ -45,30 +61,37 @@ final class Media {
     }
     private static String readPage(String address,Shiyu.Generation job)throws Exception {
         java.net.URL url=new java.net.URL(address);
-        if(!url.getProtocol().equals("https")||url.getUserInfo()!=null||url.getHost().isEmpty())throw new IllegalArgumentException("请填写 HTTPS 网页地址");
-        java.net.HttpURLConnection conn=(java.net.HttpURLConnection)url.openConnection();
-        try{
-            job.attach(conn);
-            conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(10000);conn.setReadTimeout(15000);
-            int status=conn.getResponseCode();
-            if(status<200||status>=300)throw new IllegalArgumentException("网页返回 "+status+"，请粘贴最终页面地址或正文");
-            String type=conn.getContentType()==null?"":conn.getContentType();
-            if(!type.startsWith("text/")&&!type.startsWith("application/xhtml"))throw new IllegalArgumentException("此链接未返回网页文字");
-            java.nio.charset.Charset encoding=StandardCharsets.UTF_8;
-            java.util.regex.Matcher cs=java.util.regex.Pattern.compile("(?i)charset=\\s*\"?([\\w-]+)").matcher(type);
-            if(cs.find())try{encoding=java.nio.charset.Charset.forName(cs.group(1));}catch(Exception ignored){}
-            try(InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
-                byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){
-                    if(out.size()+n>1024*1024)throw new IllegalArgumentException("网页过大，请粘贴要整理的段落");
-                    out.write(buf,0,n);
+        for(int hop=0;;hop++){
+            if(!url.getProtocol().equals("https")||url.getUserInfo()!=null||url.getHost().isEmpty())throw new IllegalArgumentException("请填写 HTTPS 网页地址");
+            java.net.HttpURLConnection conn=(java.net.HttpURLConnection)url.openConnection();
+            try{
+                job.attach(conn);
+                conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(10000);conn.setReadTimeout(15000);
+                int status=conn.getResponseCode();
+                if(status==301||status==302||status==303||status==307||status==308){
+                    String location=conn.getHeaderField("Location");
+                    if(hop>=3||location==null)throw new IllegalArgumentException("网页跳转过多或缺少目标地址");
+                    url=new java.net.URL(url,location);continue;
                 }
-                String raw=new String(out.toByteArray(),encoding);
-                if(!type.startsWith("text/plain"))raw=android.text.Html.fromHtml(raw.replaceAll("(?is)<(script|style)\\b[^>]*>.*?</\\1\\s*>"," "),android.text.Html.FROM_HTML_MODE_COMPACT).toString();
-                if(raw.trim().isEmpty())throw new IllegalArgumentException("未读取到网页正文，请直接粘贴");
-                if(raw.trim().length()>ModelContext.LIMIT)throw new IllegalArgumentException(ModelContext.TOO_LONG);
-                return "来源网页 "+address+"\n"+raw.trim();
-            }
-        }finally{job.detach();conn.disconnect();}
+                if(status<200||status>=300)throw new IllegalArgumentException("网页返回 "+status+"，请粘贴最终页面地址或正文");
+                String type=conn.getContentType()==null?"":conn.getContentType();
+                if(!type.startsWith("text/")&&!type.startsWith("application/xhtml"))throw new IllegalArgumentException("此链接未返回网页文字");
+                java.nio.charset.Charset encoding=StandardCharsets.UTF_8;
+                java.util.regex.Matcher cs=java.util.regex.Pattern.compile("(?i)charset=\\s*\"?([\\w-]+)").matcher(type);
+                if(cs.find())try{encoding=java.nio.charset.Charset.forName(cs.group(1));}catch(Exception ignored){}
+                try(InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+                    byte[] buf=new byte[8192];int n;while((n=in.read(buf))!=-1){
+                        if(out.size()+n>1024*1024)throw new IllegalArgumentException("网页过大，请粘贴要整理的段落");
+                        out.write(buf,0,n);
+                    }
+                    String raw=new String(out.toByteArray(),encoding);
+                    if(!type.startsWith("text/plain"))raw=android.text.Html.fromHtml(raw.replaceAll("(?is)<(script|style|noscript|svg)\\b[^>]*>.*?</\\1\\s*>"," "),android.text.Html.FROM_HTML_MODE_COMPACT).toString();
+                    if(raw.trim().isEmpty())throw new IllegalArgumentException("未读取到网页正文，请直接粘贴");
+                    if(raw.trim().length()>ModelContext.LIMIT)throw new IllegalArgumentException(ModelContext.TOO_LONG);
+                    return "来源网页 "+address+"\n"+raw.trim();
+                }
+            }finally{job.detach();conn.disconnect();}
+        }
     }
     private static void add(JSONArray pictures,Bitmap b){
         if(b==null)throw new IllegalArgumentException("图片格式无法读取");

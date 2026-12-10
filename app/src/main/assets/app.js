@@ -28,12 +28,31 @@ const overlaps=(span,start,end)=>span&&span.first<end&&span.last>=start;
 const belongs=(i,d)=>overlaps(agendaSpan(i),d.getTime(),nextMidnight(d));
 const todayKey=()=>ymd(day());
 const habitDone=i=>(i.logs||[]).includes(todayKey());
-const categories=()=>Array.from(new Set([...(S.categoryDefs||[]).map(c=>c.name),...S.items.map(i=>i.category)]));
+const categories=()=>Array.from(new Set([...(S.categoryDefs||[]).map(c=>c.name),...(S.allCategories||S.items.map(i=>({name:i.category}))).map(c=>c.name)]));
 const weekOf=(d,semester=S.options.semester)=>{const m=new Date(semester+'T00:00');const utc=x=>Date.UTC(x.getFullYear(),x.getMonth(),x.getDate());return Math.floor((utc(d)-utc(m)+((m.getDay()+6)%7)*86400000)/604800000)+1};
 function courseOn(i,d){const w=weekOf(d);return i.kind==='course'&&!i.done&&Number(i.weekday||1)===(d.getDay()||7)&&w>=Number(i.firstWeek||1)&&w<=Number(i.lastWeek||16)&&(i.parity==='odd'?w%2===1:i.parity==='even'?w%2===0:true)}
 let S={items:[],messages:[],drafts:[],options:{}},tab='today',terms='',cat='',tag='',type='',calendarMode='week',weekOffset=0,boardDateKey='',chatLimit=50,lastTheme,noticeTimer,submitSheet=null,replyTarget=0;
 const nativeLessons=new Map();
-const byId=id=>nativeLessons.get(id)||S.items.find(i=>i.id===Number(id));
+let indexedItems,itemById=new Map(),extraItems=new Map(),dateWindow=null;
+function byId(id){
+ if(nativeLessons.has(id))return nativeLessons.get(id);
+ if(indexedItems!==S.items){indexedItems=S.items;itemById=new Map(S.items.map(i=>[i.id,i]));}
+ const key=Number(id);
+ if(!Number.isSafeInteger(key)||key<=0)return;
+ if(itemById.has(key))return itemById.get(key);
+ if(!extraItems.has(key)&&S.totalItems!=null)extraItems.set(key,api('item',{id:key}));
+ return extraItems.get(key);
+}
+function agendaItems(from,to=from){
+ const start=ymd(from),end=ymd(to);
+ if(!S.agendaFrom||(start>=S.agendaFrom&&end<=S.agendaTo))return S.items;
+ if(dateWindow?.state!==S||dateWindow.start!==start||dateWindow.end!==end){
+   const combined=new Map(S.items.map(i=>[i.id,i]));
+   for(const i of api('agendaDates',{from:start,to:end})){combined.set(i.id,i);extraItems.set(i.id,i);}
+   dateWindow={state:S,start,end,items:[...combined.values()]};
+ }
+ return dateWindow.items;
+}
 function api(op,p={}){const result=JSON.parse(Device.call(op,JSON.stringify(p)));if(result.error)throw Error(result.error);return result.value}
 function notify(t){const host=sheet.open?sheet:document.body;host.append($('#toast'));$('#toast').textContent=t;$('#toast').classList.add('show');clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#toast').classList.remove('show'),2500)}
 let batchRequested=false;
@@ -53,7 +72,7 @@ function sessionHistory(before){
    const title=row.title.trim()||'未命名会话';
    const date=new Date(row.started).toLocaleDateString('zh-CN');
    const meta=(row.id===S.currentSession?'当前 · ':'')+date+' · '+row.count+' 条消息';
-   return '<div class="session-row"><button type="button" class="bare session-open" data-a="openSession" data-id="'+row.id+'"><strong>'+esc(title)+'</strong><small>'+esc(meta)+'</small></button>'+btn('删除','confirmSessionDelete',row.id,'link')+'</div>';
+   return '<div class="session-row"><button type="button" class="bare session-open" data-a="openSession" data-id="'+esc(row.id)+'"><strong>'+esc(title)+'</strong><small>'+esc(meta)+'</small></button>'+btn('删除','confirmSessionDelete',row.id,'link')+'</div>';
  }).join('')||empty('暂无会话');
  modal('历史会话',body,btn('搜索正文','searchHistory','','secondary')+(before?btn('回到最近','sessionHistory','','secondary'):'')+(page.length>40?btn('更早会话','sessionHistory',entries[39].id,'secondary'):'')+btn('关闭','close','','secondary'));
 }
@@ -90,7 +109,7 @@ function searchHistory(){
      const meta=new Date(hit.at).toLocaleString('zh-CN')+' · '+(hit.role==='user'?'我':'智理');
      const pos=hit.excerpt.toLowerCase().indexOf(current.toLowerCase());
      const preview=pos<0?esc(hit.excerpt):esc(hit.excerpt.slice(0,pos))+'<mark>'+esc(hit.excerpt.slice(pos,pos+current.length))+'</mark>'+esc(hit.excerpt.slice(pos+current.length));
-     output.insertAdjacentHTML('beforeend','<div class="session-row"><button type="button" class="bare session-open" data-a="source" data-id="'+hit.id+'"><strong>'+preview+'</strong><small>'+esc(meta)+'</small></button></div>');
+     output.insertAdjacentHTML('beforeend','<div class="session-row"><button type="button" class="bare session-open" data-a="source" data-id="'+esc(hit.id)+'"><strong>'+preview+'</strong><small>'+esc(meta)+'</small></button></div>');
    }
    if(result.rows.length>40){
      const more=document.createElement('button');more.type='button';more.className='secondary more-hits';more.textContent='更早的匹配消息';
@@ -108,7 +127,10 @@ function confirmSessionDelete(id){
 function refresh(){try{
  const previous=S, next=api('state',{session:chatSession,count:chatLimit,through:chatThrough??undefined,itemRevision:S.itemRevision});
  if(chatSession && chatSession!==next.session){currentChat();}
- next.items??=previous.items;lastOverview=null;lastAgendaWeek=null;S=next;for(const d of S.drafts)d.item=JSON.parse(d.payload);draw();
+ if(next.items)extraItems.clear();
+ for(const item of next.linkedItems||[])extraItems.set(item.id,item);
+ for(const key of ['items','agendaFrom','agendaTo','allCategories','totalItems'])next[key]??=previous[key];
+ lastOverview=null;lastAgendaWeek=null;S=next;for(const d of S.drafts)d.item=JSON.parse(d.payload);draw();
  if(previous.busy&&!S.busy){
    const showBatch=batchRequested||S.options.reviewMode==='batch';batchRequested=false;
    if(showBatch&&tab==='chat'&&!sheet.open){
@@ -117,10 +139,16 @@ function refresh(){try{
    }
  }
 }catch(e){notify(e.message)}}
+function generationPreview(turn,text){
+ if(!S.busy||S.turn!==turn)return;
+ const status=document.querySelector('#msg-'+turn+' .stage-status span');
+ if(status)status.textContent=text;
+ if(tab==='archive'&&searchTurn===turn)$('#aiSearchAnswer').textContent=text;
+}
 function mutate(op,p,message){
  if(op==='toggle'){
    const change=api(op,{...p,revision:S.itemRevision});
-   if(change?.item && change.revision===S.itemRevision+1 && byId(p.id)){
+   if(change?.item && change.revision===S.itemRevision+1 && S.items.some(i=>i.id===Number(p.id))){
      const item=change.item,items=S.items.filter(row=>row.id!==item.id);
      // Match the persisted ordering: open first, then reminder time, then descending ID.
      const compare=(a,b)=>Number(a.done)-Number(b.done)||Number(!a.due)-Number(!b.due)||a.due-b.due||b.id-a.id;
@@ -149,6 +177,7 @@ function nav(t){
 }
 function modal(title,body,foot,save){
  const replacing=sheet.open;
+ window.onUpdateProgress=null;
  $('#sheetTitle').textContent=title;
  $('#sheetBody').innerHTML=body;
  $('#sheetFoot').innerHTML=foot||'';
@@ -165,6 +194,7 @@ function closeSheet(){
 }
 sheet.addEventListener('close',()=>{
  if(!sheet.open){
+   window.onUpdateProgress=null;
    sheet.inert=true;
    const secret=sheet.querySelector('input[type=password]');
    if(secret)secret.value='';
@@ -184,11 +214,15 @@ function source(mid){
  nav('chat');
  const node=document.getElementById('msg-'+mid);if(node){node.scrollIntoView({block:'center'});node.classList.add('focused')}
 }
+function sendText(body,batch=false){
+ api('send',{body,batch,textOnly:true});
+ batchRequested=batch;currentChat();closeSheet();nav('chat');refresh();main.scrollTop=main.scrollHeight;
+}
 function send(batch=false){const input=$('#input');let body=input.value.trim();
  const previousSession=S.currentSession;
  currentChat();
  if(!body&&!S.file)throw Error('请输入要整理的内容');if(replyTarget&&byId(replyTarget))body=`关于事项 #${replyTarget}「${byId(replyTarget).title}」：${body}`;
- batchRequested=batch||!!S.file;api('send',{body,batch,composer:true});input.value='';resizeComposer();input.blur();replyTarget=0;refresh();main.scrollTop=main.scrollHeight;
+ flushComposer();batchRequested=batch||!!S.file;api('send',{body,batch,composer:true});input.value='';resizeComposer();input.blur();replyTarget=0;refresh();main.scrollTop=main.scrollHeight;
  if(S.currentSession!==previousSession)notify("已自动开始新会话，之前的消息可在历史会话查看");
 }
 function batchPanel(all=false){
@@ -291,16 +325,26 @@ function resizeComposer(){
  input.style.height=Math.min(input.scrollHeight,112)+'px';
  $('#chatSuggestions').hidden=!!input.value||S.busy||S.session!==S.currentSession;
 }
-function saveComposer(){Device.saveComposer($('#input').value,replyTarget);}
+let draftTimer=null;
+function saveComposer(){clearTimeout(draftTimer);draftTimer=setTimeout(flushComposer,300);}
+function flushComposer(){
+ if(draftTimer===null)return;
+ clearTimeout(draftTimer);draftTimer=null;
+ Device.saveComposer($('#input').value,replyTarget);
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)flushComposer();});
+window.addEventListener('pagehide',flushComposer);
 function restoreComposer(){
- const draft=JSON.parse(Device.composerDraft());
+ flushComposer();const draft=JSON.parse(Device.composerDraft());
  const input=$('#input');if(input.value!==draft.text)input.value=draft.text;
  replyTarget=draft.target;resizeComposer();
 }
 function openSharedComposer(){
  closeSheet();currentChat();restoreComposer();refresh();nav('chat');$('#input').focus();
 }
-$('#input').addEventListener('input',()=>{resizeComposer();saveComposer();});
+$('#input').addEventListener('input',e=>{resizeComposer();if(!e.isComposing)saveComposer();});
+$('#input').addEventListener('compositionstart',()=>{clearTimeout(draftTimer);draftTimer=null;});
+$('#input').addEventListener('compositionend',saveComposer);
 for(const page of document.querySelectorAll('.view:not(.chat-view)')){
  page.addEventListener('scroll',()=>page.classList.toggle('scrolled',page.scrollTop>16),{passive:true});
 }
@@ -310,7 +354,7 @@ $('#input').addEventListener('keydown',e=>{
  }
 });
 sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeSheet()}});
-matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>draw());
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',event=>{S.systemDark=event.matches;draw();});
 setInterval(()=>{
  if(document.hidden||sheet.open)return;
  if(tab==='today')tickToday();

@@ -92,7 +92,7 @@ final class JournalTransfer {
             out.write(buffer,0,n);
         }
     }
-    private static JSONObject header(ZipFile zip)throws Exception{
+    static JSONObject header(ZipFile zip)throws Exception{
         ZipEntry entry=zip.getEntry(MANIFEST);
         if(zip.size()!=2||entry==null||entry.getSize()>COURSE_LIMIT)throw new IOException("请选择智理的完整备份文件");
         ByteArrayOutputStream data=new ByteArrayOutputStream();
@@ -121,6 +121,7 @@ final class JournalTransfer {
             String metadata=v.getAsString("metadata");new JSONObject(metadata);
             if(!Organizer.KINDS.contains(v.getAsString("kind")))throw new IOException("无效的归档类型");
             v.put("deadline_local",Ledger.plannedTime(v.getAsString("kind"),metadata));
+            Ledger.indexAgenda(v,v.getAsString("kind"),metadata);
             ArchivePage.index(v,v.getAsString("title"),v.getAsString("detail"),v.getAsString("category"),metadata);
         }else if(table.equals("draft"))Organizer.item(new JSONObject(v.getAsString("payload")));
         else if(table.equals("attachment"))v.put("uri",portableUri(v.getAsString("uri")));

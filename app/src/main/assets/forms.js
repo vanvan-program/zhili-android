@@ -69,7 +69,16 @@ function editor(i,draft=0){
  if(item.kind==='checklist')item.checks=editedChecks(i.checks||[]);
  mutate('edit',{item,draft},draft?'已更新待确认卡片':'已保存');closeSheet();
  });
- sheet.querySelector('[name=kind]').addEventListener('change',e=>$('#extras').innerHTML=extras(i,e.target.value));
+ const savedFields=new Map();
+ let kind=i.kind;
+ sheet.querySelector('[name=kind]').addEventListener('change',e=>{
+   const root=$('#extras'),fragment=document.createDocumentFragment();
+   fragment.append(...root.childNodes);savedFields.set(kind,fragment);
+   kind=e.target.value;
+   if(savedFields.has(kind))root.replaceChildren(savedFields.get(kind));
+   else root.innerHTML=extras(i,kind);
+   prepareSheetChoices(root);
+ });
  $('#extras').addEventListener('click',editCheckRows);
  $('#extras').addEventListener('input',({target})=>{
    if(!target.value)return;
@@ -81,9 +90,6 @@ function editor(i,draft=0){
      controls.planDate.value='';
    }
  });
-}
-function md(s){
- return String(s||'').split(/```/).map((part,n)=>n%2?`<pre><code>${esc(part.trim())}</code></pre>`:esc(part).replace(/^#{1,4} (.+)$/gm,'<strong>$1</strong>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/^[-*] /gm,'• ')).join('');
 }
 function detail(id){
  const record=byId(id);if(!record)throw Error("找不到这条记录");
@@ -105,10 +111,10 @@ function detail(id){
  const more=sheet.querySelector('.detail-tools details');
  more.addEventListener('toggle',function renderPreview(){
    if(!more.open)return;
-   more.querySelector('.detail').innerHTML=md(record.detail);
+   more.querySelector('.detail').innerHTML=markdownDocument(record.detail);
    more.removeEventListener('toggle',renderPreview);
  });
- if(footer)$("#sheetTitle").insertAdjacentHTML("beforeend",footer);
+ if(footer)$(".detail-tools").insertAdjacentHTML("afterbegin",footer);
 }
 function courseDetail(i){
  const place=[i.location,i.teacher].filter(Boolean).map(esc).join(" · ");
@@ -117,7 +123,7 @@ function courseDetail(i){
  const body=box('<b>'+esc(i.title)+'</b><div class="hint">'+lines+'</div>'+place)+
    (i.clock?'<p class="hint">上课 '+esc(i.clock)+'</p>':'')+
    (i.due?'<p class="hint">下次提醒 '+esc(stamp(i.due))+'</p>':'')+
-   '<div class="detail">'+md(i.detail)+'</div>'+sourcePill(i);
+   '<div class="detail">'+markdownDocument(i.detail)+'</div>'+sourcePill(i);
  modal("📚 课程详情",body+(S.nativeTimetable?btn("查看课程与调课","archiveCourse",i.id,"secondary"):""),btn("删除","delete",i.id,"danger")+btn("编辑课程","edit",i.id,"primary-btn"));
 }
 function chatSchedule(){
@@ -228,7 +234,7 @@ function profile(role){
 }
 function exportDialog(defaultFormat){
  modal('导出归档',field('分类',select('category',Object.fromEntries([['','全部分类'],...categories().map(c=>[c,c])]),cat))+field('格式',select('format',{md:'Markdown',csv:'CSV'},defaultFormat||'md')),saveButton('选择保存位置'),f=>{
- const format=f.get('format'),category=f.get('category'),items=S.items.filter(i=>!category||i.category===category);
+ const format=f.get('format'),category=f.get('category'),items=api('exportItems',{category});
  if(!items.length)throw Error('所选分类暂无记录');
  const checks=i=>(i.checks||[]).map(c=>`- [${c.done?'x':' '}] ${c.text}`).join('\n');
  const cell=v=>{let s=String(v??'');if(/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'};
@@ -253,7 +259,7 @@ function exportDialog(defaultFormat){
 }
 function reviewPanel(){
  const ids=new Set(api('reviewIds'));
- const items=S.items.filter(i=>ids.has(i.id));
+ const items=[...ids].map(byId).filter(Boolean);
  modal('晚间复盘',items.length?items.map(i=>`<div class="card pad"><strong>${esc(i.title)}</strong><div class="actions">${btn('顺延到明天','defer',i.id)}${btn('拆成小步骤','breakdown',i.id)}${btn('查看','detail',i.id)}</div></div>`).join(''):empty('当日事项已处理完毕'),btn('关闭','close','','secondary'));
 }
 function formAction(a,id){
@@ -286,7 +292,7 @@ function formAction(a,id){
  if(!base)update.planDate=ymd(tomorrow);
  mutate('edit',{item:update},'已顺延到明天');if(sheet.open)reviewPanel();break;
  }
- case 'breakdown':{const i=byId(id);if(!S.text.active)throw Error('请先在设置中接入文本模型');closeSheet();nav('chat');replyTarget=i.id;$('#input').value='请帮我把这件事拆成可执行的小步骤，整理为一张清单。';send();break}
+ case 'breakdown':{const i=byId(id);if(!S.text.active)throw Error('请先在设置中接入文本模型');sendText('关于事项 #'+i.id+'「'+i.title+'」：请帮我把这件事拆成可执行的小步骤，整理为一张清单。');break}
  case 'permission':api('permission');break;
  case 'exact':if(S.exact)notify('已允许准时提醒');else api('exact');break;
  case 'semester':if(S.nativeTimetable){api('openTimetable',{route:'semester'});break}modal('学期开始日期',field('开学第一周的日期',input('semester',S.options.semester,'date','required')),saveButton('保存'),f=>{prefs({semester:f.get('semester')},'已更新课程安排');closeSheet()});break;
@@ -303,7 +309,7 @@ function formAction(a,id){
  id=id||'';
  const current=S.categoryDefs.find(c=>c.name===id),pos=Math.max(0,categories().indexOf(id));
  const content=field('分类名称',input('name',id,'text','maxlength="32" required'))+field('配色',select('color',{blue:'蓝色',indigo:'靛青',green:'青绿',violet:'紫色',amber:'琥珀',rose:'玫瑰'},current?.color||'blue'))+field('排列位置',input('position',id?pos+1:S.categoryDefs.length+1,'number',`min="1" max="${categories().length+1}" required`));
- modal(id?'编辑分类':'新建自定义分类',id?content:field('分类名称',input('name','','text','maxlength="32" required placeholder="例如：毕业设计、旅行计划、副业"')),(current&&!S.items.some(i=>i.category===id)?btn('删除空分类','removeCategory',id,'danger'):'')+saveButton(id?'保存分类':'创建分类'),f=>{const name=f.get('name').trim();mutate('category',{old:id,name,color:f.get('color')||'blue',position:f.has('position')?Number(f.get('position'))-1:S.categoryDefs.length},'已保存分类');if(cat===id)cat=name;
+ modal(id?'编辑分类':'新建自定义分类',id?content:field('分类名称',input('name','','text','maxlength="32" required placeholder="例如：毕业设计、旅行计划、副业"')),(current&&!(S.allCategories||S.items.map(i=>({name:i.category}))).some(i=>i.name===id)?btn('删除空分类','removeCategory',id,'danger'):'')+saveButton(id?'保存分类':'创建分类'),f=>{const name=f.get('name').trim();mutate('category',{old:id,name,color:f.get('color')||'blue',position:f.has('position')?Number(f.get('position'))-1:S.categoryDefs.length},'已保存分类');if(cat===id)cat=name;
  if(id&&id!==name){
    const filters=agendaFilters(),chips=S.options.hiddenArchiveChips||[];
    if(chips.includes(id)||filters.hiddenCategories.includes(id)){

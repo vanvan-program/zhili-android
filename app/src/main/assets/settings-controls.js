@@ -26,14 +26,17 @@ function syncSheetChoices(){
     button.setAttribute('aria-label',button.dataset.label+'，'+text);
   }
 }
-function prepareSheetChoices(){
-  choiceButtons.clear();
-  const fields=$('#sheetBody').querySelectorAll('select.form-select,input[type=time]');
-  fields.forEach((field,index)=>{
+let choiceSerial=0;
+function prepareSheetChoices(root=$('#sheetBody')){
+  syncSheetChoices();
+  const fields=root.querySelectorAll('select.form-select,input[type=time]');
+  fields.forEach(field=>{
+    const existing=field.nextElementSibling;
+    if(existing?.classList.contains('journal-choice')){choiceButtons.set(field,existing);return;}
     const label=field.closest('label');
     const title=label?.querySelector('.form-label')?.textContent || field.getAttribute('aria-label') || '请选择';
     const button=document.createElement('button');
-    button.type='button';button.className='form-select journal-choice';button.id='sheet-choice-'+index;
+    button.type='button';button.className='form-select journal-choice';button.id='sheet-choice-'+(++choiceSerial);
     button.dataset.label=title;button.setAttribute('aria-haspopup','dialog');
     if(label)label.htmlFor=button.id;
     field.classList.add('choice-source');
@@ -68,7 +71,7 @@ function openSheetChoice(field,button){
   }else{
     const [hour,minute]=(field.value||'00:00').split(':');
     const form=document.createElement('form');form.className='time-choice';
-    form.innerHTML='<div class="grid2"><label class="form-group"><span class="form-label">小时</span><input class="form-input" name="hour" inputmode="numeric" maxlength="2" pattern="([01]?[0-9]|2[0-3])" required></label><label class="form-group"><span class="form-label">分钟</span><input class="form-input" name="minute" inputmode="numeric" maxlength="2" pattern="[0-5]?[0-9]" required></label></div><button class="primary-btn" type="submit">确定</button>';
+    form.innerHTML='<div class="grid2"><label class="form-group"><span class="form-label">小时</span><input class="form-input" name="hour" inputmode="numeric" maxlength="2" pattern="([01]?[0-9]|2[0-3])" required></label><label class="form-group"><span class="form-label">分钟</span><input class="form-input" name="minute" inputmode="numeric" maxlength="2" pattern="[0-5]?[0-9]" required></label></div><button type="button" class="primary-btn" type="submit">确定</button>';
     form.elements.hour.value=hour;form.elements.minute.value=minute;
     form.onsubmit=e=>{e.preventDefault();commit(form.elements.hour.value.padStart(2,'0')+':'+form.elements.minute.value.padStart(2,'0'));};
     body.append(form);

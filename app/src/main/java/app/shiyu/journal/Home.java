@@ -20,7 +20,8 @@ import java.util.concurrent.FutureTask;
 public class Home extends Activity {
     WebView web;
     Shiyu app;
-    private String exportToken, pickedUri="",pickedType="";
+    private String exportToken;
+    private volatile String pickedUri="",pickedType="";
     private volatile String pickedName="";
     private long replacementMessage,replacementAt,showMessage;
     private static final java.util.concurrent.ExecutorService exportWriter=java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -58,6 +59,7 @@ public class Home extends Activity {
     private void showReplacement(){
         if(ready && showMessage>0){js("source("+showMessage+")");showMessage=0;}
     }
+    void updateProgress(JSONObject state){js("window.onUpdateProgress?.("+JSONObject.quote(state.toString())+")");}
     void refresh(){js("refresh()");}
     private void loadComposerFile(){
         Ledger.Composer draft=app.db.composer();
@@ -72,19 +74,24 @@ public class Home extends Activity {
         if(raw==null)return;
         try{
             JSONObject share=new JSONObject(raw);
-            Runnable accept=()->{
-                app.db.appendShare(token,share);
-                loadComposerFile();
-                inbox.edit().remove(token).apply();
-                js("openSharedComposer()");
-            };
+            Runnable accept=()->web.evaluateJavascript("flushComposer()",ignored->app.composerWriter.execute(()->{
+                try{
+                    app.db.appendShare(token,share);
+                    inbox.edit().remove(token).apply();
+                    runOnUiThread(()->{if(ready){loadComposerFile();js("openSharedComposer()");}});
+                }catch(RuntimeException error){
+                    runOnUiThread(()->toast("无法合并分享内容，请重试"));
+                }
+            }));
             if(share.has("uri")&&!pickedUri.isEmpty()){
                 // Keep the receipt on the intent until the user decides, including during rotation.
                 setIntent(new Intent().putExtra("incomingShare",token));
+                Runnable decline=()->{setIntent(new Intent());inbox.edit().remove(token).apply();
+                    IncomingShareActivityKt.discardSharedImage(this,share);};
                 new AlertDialog.Builder(this).setMessage("用分享的图片替换输入框中的附件？")
                     .setPositiveButton("替换",(dialog,which)->{setIntent(new Intent());accept.run();})
-                    .setNegativeButton("保留原附件",(dialog,which)->{setIntent(new Intent());inbox.edit().remove(token).apply();})
-                    .setOnCancelListener(dialog->{setIntent(new Intent());inbox.edit().remove(token).apply();}).show();
+                    .setNegativeButton("保留原附件",(dialog,which)->decline.run())
+                    .setOnCancelListener(dialog->decline.run()).show();
             }else accept.run();
         }catch(JSONException e){inbox.edit().remove(token).apply();toast("无法读取分享内容");}
     }
@@ -114,19 +121,21 @@ public class Home extends Activity {
     @Override public void onResume(){super.onResume();
         if(!PhoneCalendar.INSTANCE.allowed(this) && app.org.options().optBoolean("modelCalendar"))setCalendarSharing(false);
         if(ready){loadComposerFile();js("restoreComposer()");}
+        app.previewObserver=(turn,body)->js("generationPreview("+turn+","+JSONObject.quote(body)+")");
         app.updates.resumed(this);app.observer=this::refresh;app.refreshAlarms();if(app.timetable!=null)app.timetable.changed();refresh();}
-    @Override public void onPause(){app.updates.paused(this);app.observer=null;super.onPause();}
+    @Override public void onPause(){js("flushComposer()");app.updates.paused(this);app.observer=null;app.previewObserver=null;super.onPause();}
     void back(){if(!ready){finish();return;}web.evaluateJavascript("goBack()",v->{if(!"true".equals(v))finish();});}
     @Override public void onBackPressed(){back();}
     @Override public void onDestroy(){ready=false;archiveWorker.shutdownNow();profileWorker.shutdownNow();if(web!=null){web.removeJavascriptInterface("Device");web.destroy();}super.onDestroy();}
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     final class Bridge {
         @JavascriptInterface public String composerDraft()throws JSONException{
-            Ledger.Composer draft=app.db.composer();
+            Ledger.Composer draft;
+            try{draft=app.composerWriter.submit(app.db::composer).get();}catch(Exception e){throw new IllegalStateException(e);}
             return new JSONObject().put("text",draft.body()).put("target",draft.target()).toString();
         }
         @JavascriptInterface public void saveComposer(String text,long target){
-            app.db.setComposerText(text,target);
+            app.composerWriter.execute(()->app.db.setComposerText(text,target));
         }
         @JavascriptInterface public void searchHistory(int request,String term,long before){
             archiveWorker.execute(()->{
@@ -152,6 +161,7 @@ public class Home extends Activity {
             File staged=null;
             try{
                 JSONObject p=new JSONObject(raw);
+                if(op.equals("send") && p.optBoolean("composer"))app.composerWriter.submit(()->{}).get();
                 if(op.equals("settingsDocument")){
                     String name=switch(p.getString("id")){
                         case "guide" -> "settings-guide.md";
@@ -170,7 +180,7 @@ public class Home extends Activity {
                     try(Writer out=new OutputStreamWriter(new FileOutputStream(staged),StandardCharsets.UTF_8)){out.write(p.getString("text"));}
                     p.remove("text");p.put("token",staged.getName());
                 }
-                if(op.equals("state")||op.equals("courseOverview")||op.equals("sessions")||op.equals("messagePage")||op.equals("messageSource")||op.equals("exportSources")||op.equals("reviewIds")){
+                if(java.util.Arrays.asList("send","stop","item","agendaDates","exportItems","calendarItems","archiveTags","edit","accept","dismiss","removeUnusedCategory","category","reviewOptions","toggle","remove","options","deleteSession").contains(op)||op.equals("state")||op.equals("courseOverview")||op.equals("sessions")||op.equals("messagePage")||op.equals("messageSource")||op.equals("exportSources")||op.equals("reviewIds")){
                     response.put("value",act(op,p));
                 }else{
                     FutureTask<Object> task=new FutureTask<>(()->act(op,p));
@@ -215,6 +225,18 @@ public class Home extends Activity {
             case "transfer":{
                 startActivity(new Intent(this,TransferActivity.class).putExtra("restore",p.optBoolean("restore")));return true;
             }
+            case "agendaDates":return o.agendaDates(java.time.LocalDate.parse(p.getString("from")),java.time.LocalDate.parse(p.getString("to")),false);
+            case "item":{Ledger.Item item=app.db.get(id);return item==null?JSONObject.NULL:Organizer.json(item);}
+            case "exportItems":{String category=p.optString("category");return category.isEmpty()?o.items("1"):o.items("category=?",category);}
+            case "calendarItems":return o.items("kind='event'");
+            case "archiveTags":{
+                java.util.Set<String> tags=new java.util.TreeSet<>();
+                try(Cursor c=o.sql().rawQuery("SELECT DISTINCT tag_keys FROM item WHERE tag_keys!=''",null)){
+                    while(c.moveToNext())for(String key:c.getString(0).split("[|]"))if(!key.isEmpty())
+                        tags.add(new String(android.util.Base64.decode(key,android.util.Base64.NO_WRAP),StandardCharsets.UTF_8));
+                }
+                return new JSONArray(tags);
+            }
             case "reviewIds":return new JSONArray(app.db.reviewIds(false));
             case "widgetList":return widgetList();
             case "pinWidget":{
@@ -230,6 +252,7 @@ public class Home extends Activity {
             case "updateState":return app.updates.snapshot();
             case "updateSources":app.updates.select(p.getString("query"),p.getString("download"));return true;
             case "checkUpdate":app.updates.check();return true;
+            case "cancelDownload":app.updates.cancelDownload();return true;
             case "downloadUpdate":app.updates.download();return true;
             case "installUpdate":app.updates.install(this);return true;
             case "sessions":return o.sessions(p.optLong("before",Long.MAX_VALUE));
@@ -257,10 +280,11 @@ public class Home extends Activity {
                 long retry=p.optLong("retry");String body=retry>0?app.db.source(retry):p.optString("body").trim();
                 if(body.isEmpty()&&pickedUri.isEmpty())throw new IllegalArgumentException("请输入内容");
                 if(body.isEmpty())body="整理附件："+pickedName;
-                app.send(body,retry,retry==0?pickedUri:"",pickedType,pickedName,p.optBoolean("batch"),p.optBoolean("composer"));
-                if(retry==0){
+                boolean useFile=retry==0 && !p.optBoolean("textOnly");
+                app.send(body,retry,useFile?pickedUri:"",pickedType,pickedName,p.optBoolean("batch"),p.optBoolean("composer"));
+                if(useFile){
                     pickedUri="";pickedName="";pickedType="";
-                    getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(web.getWindowToken(),0);
+                    runOnUiThread(()->{if(ready)getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(web.getWindowToken(),0);});
                 }break;
             }
             case "stop":app.cancel(id);return true;
@@ -374,8 +398,11 @@ public class Home extends Activity {
         if((op.equals("edit")||op.equals("accept"))&&Build.VERSION.SDK_INT>=33&&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&
             !getPreferences(0).getBoolean("asked",false)&&app.db.hasPendingAlarm()){
-            getPreferences(0).edit().putBoolean("asked",true).apply();
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},8);
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed()||getPreferences(0).getBoolean("asked",false))return;
+                getPreferences(0).edit().putBoolean("asked",true).apply();
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},8);
+            });
         }
         if(op.equals("accept")||op.equals("edit")||op.equals("remove"))app.timetable.changed();
         BoardWidget.refresh(this);return true;
