@@ -8,7 +8,7 @@
  const save=()=>$('#sheetForm').requestSubmit();
  const status=()=>$('#profileStatus').textContent;
  try {
-   nav('chat');$('.model-pill').click();
+   nav('chat');$('[data-a=chatOptions]').click();$('#sheetBody [data-a=profile]').click();
    check(sheet.open&&el('provider'),'chat setup');
    set('provider','deepseek');check(el('base').readOnly&&el('base').value.includes('deepseek.com'),'preset');
    set('key','fixture-t');set('provider','custom');check(!el('key').value,'provider switch clears typed key');
@@ -44,8 +44,9 @@
    batchPanel();check(hasTimes(sheet.querySelector('[name=choice][value="'+draft.id+'"]').closest('label')),'batch review shows both times');closeSheet();
    action('saveDraft',draft.id);
    check(S.items.some(i=>i.title===testMarker&&i.category==='工作'&&i.due>Date.now()),'chat to categorized dated task');
-   check(hasTimes($('#msg-'+draft.reply+' .saved .extract-meta')),'saved chat card keeps both times');
-   detail(S.items.find(i=>i.title===testMarker).id);check(hasTimes(sheet),'archive detail shows both times');closeSheet();
+   const saved=$('#msg-'+draft.reply+' .saved-strip');
+   check(saved?.textContent.includes(testMarker),'saved chat card links to task');
+   saved.click();check(sheet.open&&el('title').value===testMarker&&hasTimes(sheet),'archive detail shows both times');closeSheet();
    const title='交项目报告'+testMarker, request='18秒后提醒我'+title;
    $('#input').value=request;send();
    await wait(()=>!S.busy&&S.drafts.some(d=>d.item.title===title));
@@ -62,15 +63,20 @@
    profile('vision');el('clearKey').checked=true;el('clearKey').dispatchEvent(new Event('change'));
    el('active').checked=false;save();
    check(!S.vision.hasKey&&!S.vision.active&&S.text.hasKey,'clear only selected channel');
-   nav('archive');action('aiSearch');
+   nav('archive');$('#aiSearchToggle').click();
    const search=$('#search'), pending=S.drafts.length;
    search.value='我之前记的保研材料清单里有什么？';
    search.dispatchEvent(new Event('input',{bubbles:true}));
-   search.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
+   $('#askArchive').click();
    await wait(()=>!S.busy&&$('#aiSearchAnswer').textContent.includes('已找到旧清单'));
    const hit=$('#aiSearchAnswer [data-a=detail]');
    check(hit?.textContent==='保研材料清单'+testMarker&&S.drafts.length===pending,'old archive hit linked; read-only answer');
    hit.click();check(sheet.open&&el('title').value==='保研材料清单'+testMarker,'archive source opens the original');closeSheet();
+   search.value='推荐信签章';
+   search.dispatchEvent(new Event('input',{bubbles:true}));
+   $('#askArchive').click();
+   await wait(()=>!S.busy&&$('#aiSearchAnswer').textContent.includes('白色信封'));
+   check($('#aiSearchAnswer [data-a=detail]')?.textContent===hit.textContent&&S.drafts.length===pending,'only a checklist step matches; source and read-only answer preserved');
    nav('chat');$('#input').value=testMarker+'自定义归类';send();
    await wait(()=>!S.busy&&S.drafts.some(d=>d.item.title===testMarker+'整理卡'&&d.item.category===testMarker+'分类'));
    check(true,'model can use a previously empty custom category');

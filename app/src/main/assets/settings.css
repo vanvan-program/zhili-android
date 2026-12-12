@@ -13,6 +13,9 @@
 .journal-choice { position:relative; text-align:start; padding-inline-end:32px; background-color:var(--bg-card-subtle); }
 .journal-choice::after { content:""; position:absolute; top:50%; right:15px; width:6px; height:6px; border:solid var(--text-secondary); border-width:0 1.5px 1.5px 0; transform:translateY(-70%) rotate(45deg); }
 .journal-choice:disabled { opacity:.55; }
+.time-choice .form-input { font-size:22px; font-weight:600; font-variant-numeric:tabular-nums; text-align:center; }
+.time-choice .time-error { color:var(--dg-ink); font-size:13px; }
+.time-choice footer button { min-height:44px; }
 .choice-options { overflow:hidden; }
 .choice-option { display:flex; align-items:center; justify-content:space-between; gap:10px; text-align:start; width:100%; padding:12px 14px; min-height:44px; color:var(--text-primary); background:var(--bg-card); border:0; font:inherit; overflow-wrap:anywhere; }
 .choice-option + .choice-option { border-top:1px solid var(--border-subtle); }

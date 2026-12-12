@@ -63,12 +63,12 @@ final class Ledger extends SQLiteOpenHelper {
             v.put("metadata",metadata);v.put("version",version+1);
             v.put("deadline_local",plannedTime(kind,metadata));
             indexAgenda(v,kind,metadata);
-            ArchivePage.index(v,title,detail,category,metadata);
+            ArchivePage.index(v,kind,title,detail,category,metadata);
             return v;
         }
     }
     record Message(long id, String role, String body, String state, long at) {}
-    Ledger(Context ctx) { super(ctx,"journal.db",null,12);setWriteAheadLoggingEnabled(true); }
+    Ledger(Context ctx) { super(ctx,"journal.db",null,13);setWriteAheadLoggingEnabled(true); }
     @Override public void onConfigure(SQLiteDatabase db) {db.setForeignKeyConstraintsEnabled(true);}
     public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE msg(id INTEGER PRIMARY KEY AUTOINCREMENT,role TEXT NOT NULL,body TEXT NOT NULL,state TEXT NOT NULL,at INTEGER NOT NULL)");
@@ -136,7 +136,7 @@ final class Ledger extends SQLiteOpenHelper {
         db.execSQL("ALTER TABLE item ADD COLUMN search_text TEXT NOT NULL DEFAULT ''");
         db.execSQL("ALTER TABLE item ADD COLUMN tag_keys TEXT NOT NULL DEFAULT ''");
         db.execSQL("CREATE INDEX archive_order ON item(done,(due=0),due,id DESC)");
-        ArchivePage.reindex(db,null);
+        ArchivePage.reindex(db,null,null);
     }
     public void onUpgrade(SQLiteDatabase db,int oldVersion,int newVersion) {
         if(oldVersion==1) {
@@ -162,6 +162,7 @@ final class Ledger extends SQLiteOpenHelper {
         if(oldVersion<10)addSessions(db);
         if(oldVersion<11)addComposer(db);
         if(oldVersion<12)addAgendaDates(db);
+        if(oldVersion>=9 && oldVersion<13)ArchivePage.reindex(db,"kind='checklist'",null);
     }
     static void indexAgenda(ContentValues values,String kind,String metadata){
         JSONObject fields=Organizer.object(metadata);

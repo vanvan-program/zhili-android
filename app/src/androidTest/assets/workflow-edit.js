@@ -23,6 +23,26 @@ first.querySelector('textarea').value='读数';first.querySelector('[data-check-
 $('#sheetForm').requestSubmit();
 checks=byId(record.id).checks;
 assert(!checks[0].done&&checks[1].id===savedId&&checks[1].done&&checks[1].text==='读数','rename and reorder');
+detail(record.id);
+const form=$('#sheetForm');
+form.elements.title.value=title+'再检查';
+form.elements.detail.value='保留内容';
+form.elements['check-0'].click();
+form.elements.hiddenFromAgenda.click();
+sheet.querySelector('[data-a=edit]').click();
+assert(form.elements.title.value===title+'再检查'&&form.elements.detail.value==='保留内容','quick edit transfer');
+goBack();
+assert($('#discardChanges').open,'unsaved changes across editors');
+$('#keepEditing').click();
+assert(sheet.open&&form.elements.detail.value==='保留内容','continue editing');
+form.requestSubmit();
+const updated=byId(record.id);
+assert(!sheet.open&&updated.hiddenFromAgenda&&updated.checks.every(step=>step.done)&&updated.checks[1].id===savedId,'retain checked items, identity and visibility');
+detail(record.id);
+form.elements.title.value='未保存';
+goBack();
+$('#discardEdits').click();
+assert(!sheet.open&&byId(record.id).title===title+'再检查','discard leaves persisted record intact');
 const real=api;
 try{
  for(const format of ['md','csv']){
@@ -39,4 +59,4 @@ const target=S.items.find(i=>i.title==='QA1221 测速');
 api('edit',{item:{kind:'note',title:'QA1221 并发新增',category:'QA编辑'}});
 action('toggle',target.id);
 assert(api('exportItems',{category:'QA编辑'}).some(i=>i.title==='QA1221 并发新增')&&S.itemRevision===api('state',{}).itemRevision,'revision mismatch recovery');
-return 'duplicate state, rename, reorder, MD/CSV timing, stale revision recovery passed';
+return 'duplicate state, rename, reorder, editor transfer, keep and discard, MD/CSV timing, stale revision recovery passed';

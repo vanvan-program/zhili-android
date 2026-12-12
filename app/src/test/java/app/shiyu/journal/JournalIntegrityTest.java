@@ -9,6 +9,14 @@ import java.util.zip.*;
 import static org.junit.Assert.*;
 
 public class JournalIntegrityTest {
+    @Test public void checklistSearchUsesOnlyVisibleText()throws Exception{
+        var item=new org.json.JSONObject("""
+            {"checks":[{"id":"secret-id","text":"提交 A+B","done":true},null,
+                       {"text":"记录温度","done":false},{"text":"记录温度","done":true}]}
+            """);
+        assertEquals("提交 A+B\n记录温度\n记录温度",ArchivePage.checklistText(item));
+        assertEquals("",ArchivePage.checklistText(new org.json.JSONObject()));
+    }
     @Test public void acceptsTextBeforePayloadAndIgnoresPrivateReasoning(){
         var parsed=ArrangementReply.decode("<think>internal</think>\n说明\n{\"reply\":\"你好\",\"items\":[]}",Map.of(),8);
         assertEquals("你好",parsed.result().reply());

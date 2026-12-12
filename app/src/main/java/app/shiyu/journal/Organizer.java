@@ -3,6 +3,7 @@ package app.shiyu.journal;
 import android.content.*;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
+import android.os.CancellationSignal;
 import org.json.*;
 import java.time.*;
 import java.time.temporal.*;
@@ -30,8 +31,11 @@ final class Organizer {
     }
     SQLiteDatabase sql(){return db.getWritableDatabase();}
     JSONArray rows(String query,String...args)throws JSONException {
+        return rows(null,query,args);
+    }
+    private JSONArray rows(CancellationSignal cancellation,String query,String...args)throws JSONException {
         JSONArray out=new JSONArray();
-        try(Cursor c=sql().rawQuery(query,args)){
+        try(Cursor c=sql().rawQuery(query,args,cancellation)){
             while(c.moveToNext()){JSONObject r=new JSONObject();for(int j=0;j<c.getColumnCount();j++){
                 String k=c.getColumnName(j);if(c.getType(j)==Cursor.FIELD_TYPE_INTEGER)r.put(k,c.getLong(j));else r.put(k,c.getString(j));
             }out.put(r);}
@@ -59,11 +63,13 @@ final class Organizer {
             "(SELECT substr(body,1,48) FROM msg m WHERE m.session_id=s.session_id ORDER BY id LIMIT 1) AS title "+
             "FROM msg s WHERE session_id<? GROUP BY session_id ORDER BY session_id DESC LIMIT 41",Long.toString(before));
     }
-    JSONArray searchMessages(String query,long before)throws JSONException{
+    JSONArray searchMessages(String query,long before,CancellationSignal cancellation)throws JSONException{
         String term=query.trim();
         if(term.isEmpty() || term.length()>160)throw new IllegalArgumentException("请输入 1 至 160 个字符");
-        return rows("SELECT id,role,at,session_id,substr(body,max(1,instr(lower(body),lower(?))-24),120) AS excerpt "+
-                "FROM msg WHERE id<? AND instr(lower(body),lower(?))>0 ORDER BY id DESC LIMIT 41",term,Long.toString(before),term);
+        int length=Math.max(120,term.length()+48);
+        return rows(cancellation,"SELECT id,role,at,session_id,substr(body,max(1,instr(lower(body),lower(?))-24),?) AS excerpt "+
+                "FROM msg WHERE id<? AND instr(lower(body),lower(?))>0 ORDER BY id DESC LIMIT 41",
+                term,Integer.toString(length),Long.toString(before),term);
     }
     JSONArray items(String where,String... args)throws JSONException{
         JSONArray result=new JSONArray();
@@ -110,7 +116,7 @@ final class Organizer {
             if(!old.equals(name)){
                 if(rows("SELECT name FROM category WHERE name=? UNION SELECT category FROM item WHERE category=?",name,name).length()>0)throw new IllegalArgumentException("已有同名分类");
                 sql.execSQL("UPDATE item SET category=?,version=version+1 WHERE category=?",new Object[]{name,old});
-                ArchivePage.reindex(sql,name);
+                ArchivePage.reindex(sql,"category=?",new String[]{name});
                 if(!old.isEmpty()){
                     sql.execSQL("UPDATE category_alias SET name=? WHERE name=?",new Object[]{name,old});
                     sql.execSQL("INSERT OR REPLACE INTO category_alias VALUES(?,?)",new Object[]{old,name});
@@ -199,6 +205,18 @@ final class Organizer {
         String today=LocalDate.now().toString();
         for(int n=0;n<days.length();n++)if(days.optString(n).equals(today))return true;
         return false;
+    }
+    Ledger.Item toggleStep(long id,long version,int index)throws JSONException{
+        Ledger.Item item=db.get(id);
+        if(item==null||!"checklist".equals(item.kind)||item.version!=version)return null;
+        JSONObject fields=object(item.metadata);
+        JSONArray checks=fields.optJSONArray("checks");
+        JSONObject step=checks==null?null:checks.optJSONObject(index);
+        if(step==null)return null;
+        step.put("done",!step.optBoolean("done"));
+        item.metadata=fields.toString();
+        db.save(item);
+        return item;
     }
     Ledger.Item toggle(long id)throws Exception{
         Ledger.Item i=db.get(id);if(i==null)return null;

@@ -63,6 +63,7 @@
             <h1 class="page-title"><button type="button" class="date-heading bare" id="todayDate" data-a="pickBoardDate" aria-haspopup="dialog"></button></h1>
           </div>
           <div class="header-actions">
+            <button type="button" class="bare" id="boardReturn" data-a="boardToday" hidden>回到今天</button>
             <button type="button" class="icon-btn" data-a="reviewPanel" aria-label="今日复盘"><svg class="ic" aria-hidden="true"><use href="#i-review"></use></svg></button><button type="button" class="icon-btn" data-a="todayMore" aria-label="今日更多操作"><svg class="ic" aria-hidden="true"><use href="#i-more"></use></svg></button>
           </div>
         </div>
@@ -86,6 +87,7 @@
         <div id="todayHabitSection">
           <div class="section-head">
             <div class="section-title">习惯 <span class="section-count" id="habitProgress">0/0</span></div>
+            <button type="button" class="section-action" data-a="newHabit">＋ 添加习惯</button>
           </div>
           <div class="habits-grid" id="todayHabitGrid"></div>
         </div>
@@ -128,9 +130,17 @@
               <button class="cat-chip" data-a="taskRange" data-id="week">本周</button>
               <button class="cat-chip" data-a="taskRange" data-id="month">本月</button>
               <button class="cat-chip" data-a="taskRange" data-id="custom" aria-haspopup="dialog">自选时段</button>
+              <button class="cat-chip" data-a="taskRange" data-id="undated">未定日期</button>
             </div>
             <div class="card task-list-card">
-              <div class="task-range-summary"><span id="taskDates"></span><span id="taskCount"></span></div>
+              <div class="task-range-summary">
+                <button type="button" id="previousTaskRange" class="bare week-nav-btn" data-a="shiftRange" data-id="-1" aria-label="上一时段"><svg class="ic" aria-hidden="true"><use href="#i-chl"></use></svg></button>
+                <div class="range-caption" aria-live="polite">
+                  <span id="taskDates"></span>
+                  <div><span id="taskCount"></span><button type="button" id="resetTaskRange" class="bare" data-a="resetRange" hidden>回到本周</button></div>
+                </div>
+                <button type="button" id="nextTaskRange" class="bare week-nav-btn" data-a="shiftRange" data-id="1" aria-label="下一时段"><svg class="ic" aria-hidden="true"><use href="#i-chr"></use></svg></button>
+              </div>
               <div id="rangeTaskList"></div>
               <button id="moreRangeTasks" class="link" data-a="moreRangeTasks" hidden>查看更多待办</button>
             </div>
@@ -151,16 +161,26 @@
 
         <div class="segmented archive-modes" aria-label="归档查询方式"><button type="button" class="seg-btn" id="searchMode" data-a="archiveMode" data-id="search"><svg class="ic" aria-hidden="true"><use href="#i-search"></use></svg>搜索</button><button type="button" class="seg-btn" id="aiSearchToggle" data-a="archiveMode" data-id="ai"><svg class="ic" aria-hidden="true"><use href="#i-spark"></use></svg>问 AI</button></div>
         <div class="search-box">
-          <svg class="ic" aria-hidden="true"><use href="#i-search"></use></svg>
-          <input id="search" aria-label="搜索归档" type="text" placeholder="搜索标题、正文或标签..." />
+          <svg class="ic" aria-hidden="true"><use id="queryIcon" href="#i-search"></use></svg>
+          <input id="search" aria-label="搜索归档" type="text" enterkeyhint="search" placeholder="搜索标题、正文、标签或清单子项" />
           <button type="button" id="clearQuery" aria-label="清空搜索" class="chat-icon" data-a="clearQuery" hidden><svg class="ic" aria-hidden="true"><use href="#i-x"></use></svg></button>
+          <button type="button" id="askArchive" aria-label="发送归档问题" class="chat-icon" data-a="askArchive" hidden><svg class="ic" aria-hidden="true"><use href="#i-send"></use></svg></button>
         </div>
 
-        <div hidden id="aiSearchAnswer" class="card"></div>
-
-        <div class="archive-filters"><button type="button" class="cat-chip filter-button" data-a="filters"><svg class="ic" aria-hidden="true"><use href="#i-filter"></use></svg>筛选</button><div class="chip-strip" id="categoryChips"></div><button type="button" class="cat-chip chip-edit" data-a="archiveChips" aria-label="管理归档分类栏">编辑</button></div>
-        <div id="results"></div>
-        <button type="button" id="archiveMore" class="cat-chip" data-a="moreArchive" hidden>查看更多记录</button>
+        <div id="archiveAI" hidden>
+          <div class="hint">提问后，智理会在全部归档中查找，最多将 8 条匹配记录和问题发给所选模型。</div>
+          <button type="button" class="link" data-a="profile" data-id="text" hidden>设置文本模型</button>
+          <div hidden id="aiSearchAnswer" class="card" role="status"></div>
+        </div>
+        <div id="archiveLocal">
+          <div class="archive-filters"><button type="button" class="cat-chip filter-button" data-a="filters"><svg class="ic" aria-hidden="true"><use href="#i-filter"></use></svg>筛选</button><div class="chip-strip" id="categoryChips"></div><button type="button" class="cat-chip chip-edit" data-a="archiveChips" aria-label="管理归档分类栏">编辑</button></div>
+          <div id="archiveSummary" hidden>
+            <span id="archiveStatus" role="status"></span>
+            <button type="button" data-a="resetArchive" class="bare">清除条件</button>
+          </div>
+          <div id="results"></div>
+          <button type="button" id="archiveMore" class="cat-chip" data-a="moreArchive" hidden>查看更多记录</button>
+        </div>
       </section>
 
       <!-- 4. AI CHAT -->
@@ -209,5 +229,10 @@
 <dialog id="settingsChoice" class="sheet choice-sheet" aria-labelledby="choiceTitle">
 <button type="button" class="sheet-handle" aria-label="关闭选项"></button><h2 id="choiceTitle" class="sheet-title"></h2>
 <div id="choiceBody"></div></dialog>
+<dialog id="discardChanges" class="sheet" aria-labelledby="discardTitle" aria-describedby="discardHint">
+  <h2 id="discardTitle" class="sheet-title">要放弃这次修改吗？</h2>
+  <p id="discardHint">刚才编辑的内容还没有保存。</p>
+  <footer><button type="button" id="keepEditing" class="primary-btn" autofocus>继续编辑</button><button type="button" id="discardEdits" class="danger">放弃修改</button></footer>
+</dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script src="vendor/markdown-it.min.js"></script><script src="app.js"></script><script src="views.js"></script><script src="week-agenda.js"></script><script src="forms.js"></script><script src="range-tasks.js"></script><script src="panels.js"></script><script src="feedback-navigation.js"></script><script src="documents.js"></script><script src="settings-controls.js"></script></body></html>

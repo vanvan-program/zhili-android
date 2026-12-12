@@ -29,7 +29,8 @@ public class Home extends Activity {
     private final java.util.concurrent.ExecutorService profileWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private java.util.concurrent.Future<?> profileJob;
     private final java.util.concurrent.ExecutorService archiveWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
-    private java.util.concurrent.Future<?> archiveJob;
+    private volatile CancellationSignal archiveQuery;
+    private volatile CancellationSignal historyQuery;
     private static final int PICK=4,EXPORT=5,REPLACE_FILE=47,CALENDAR_PERMISSION=45,CALENDAR_SETTINGS=46;
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);app=(Shiyu)getApplication();
@@ -126,7 +127,14 @@ public class Home extends Activity {
     @Override public void onPause(){js("flushComposer()");app.updates.paused(this);app.observer=null;app.previewObserver=null;super.onPause();}
     void back(){if(!ready){finish();return;}web.evaluateJavascript("goBack()",v->{if(!"true".equals(v))finish();});}
     @Override public void onBackPressed(){back();}
-    @Override public void onDestroy(){ready=false;archiveWorker.shutdownNow();profileWorker.shutdownNow();if(web!=null){web.removeJavascriptInterface("Device");web.destroy();}super.onDestroy();}
+    @Override public void onDestroy(){
+        ready=false;
+        if(archiveQuery!=null)archiveQuery.cancel();
+        if(historyQuery!=null)historyQuery.cancel();
+        archiveWorker.shutdownNow();profileWorker.shutdownNow();
+        if(web!=null){web.removeJavascriptInterface("Device");web.destroy();}
+        super.onDestroy();
+    }
     void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     final class Bridge {
         @JavascriptInterface public String composerDraft()throws JSONException{
@@ -138,22 +146,32 @@ public class Home extends Activity {
             app.composerWriter.execute(()->app.db.setComposerText(text,target));
         }
         @JavascriptInterface public void searchHistory(int request,String term,long before){
+            if(historyQuery!=null)historyQuery.cancel();
+            if(request==0)return;
+            CancellationSignal query=new CancellationSignal();
+            historyQuery=query;
             archiveWorker.execute(()->{
+                if(query.isCanceled())return;
                 JSONObject result=new JSONObject();
-                try{result.put("rows",app.org.searchMessages(term,before>0?before:Long.MAX_VALUE));}
+                try{result.put("rows",app.org.searchMessages(term,before>0?before:Long.MAX_VALUE,query));}
+                catch(OperationCanceledException canceled){return;}
                 catch(Exception failure){try{result.put("error","查询失败，请重试");}catch(JSONException ignored){}}
                 String response="historyResult("+request+","+JSONObject.quote(result.toString())+")";
-                runOnUiThread(()->js(response));
+                runOnUiThread(()->{if(!query.isCanceled())js(response);});
             });
         }
         @JavascriptInterface public void archivePage(int request,String raw){
-            if(archiveJob!=null)archiveJob.cancel(false);
-            archiveJob=archiveWorker.submit(()->{
+            if(archiveQuery!=null)archiveQuery.cancel();
+            CancellationSignal query=new CancellationSignal();
+            archiveQuery=query;
+            archiveWorker.execute(()->{
+                if(query.isCanceled())return;
                 JSONObject result;
-                try{result=ArchivePage.read(app.db,new JSONObject(raw));}
+                try{result=ArchivePage.read(app.db,new JSONObject(raw),query);}
+                catch(OperationCanceledException canceled){return;}
                 catch(Exception failure){result=new JSONObject();try{result.put("error","读取归档失败，请重试");}catch(JSONException ignored){}}
                 String response="archiveResult("+request+","+JSONObject.quote(result.toString())+")";
-                runOnUiThread(()->js(response));
+                runOnUiThread(()->{if(!query.isCanceled())js(response);});
             });
         }
         @JavascriptInterface public String call(String op,String raw){
@@ -278,9 +296,9 @@ public class Home extends Activity {
             case "openTimetable":app.timetable.launch(this,p);return true;
             case "send":{
                 long retry=p.optLong("retry");String body=retry>0?app.db.source(retry):p.optString("body").trim();
-                if(body.isEmpty()&&pickedUri.isEmpty())throw new IllegalArgumentException("请输入内容");
-                if(body.isEmpty())body="整理附件："+pickedName;
                 boolean useFile=retry==0 && !p.optBoolean("textOnly");
+                if(body.isEmpty()&&(!useFile||pickedUri.isEmpty()))throw new IllegalArgumentException("请输入内容");
+                if(body.isEmpty())body="整理附件："+pickedName;
                 app.send(body,retry,useFile?pickedUri:"",pickedType,pickedName,p.optBoolean("batch"),p.optBoolean("composer"));
                 if(useFile){
                     pickedUri="";pickedName="";pickedType="";
@@ -295,11 +313,13 @@ public class Home extends Activity {
             case "category":o.category(p.optString("old"),p.getString("name").trim(),p.getString("color"),p.getInt("position"));break;
             case "reviewOptions":o.options(p.getJSONObject("options"));Bells.scheduleReview(this);break;
             case "toggle":{
-                Ledger.Item item=o.toggle(id);
+                boolean step=p.has("step");
+                Ledger.Item item=step?o.toggleStep(id,p.getLong("version"),p.getInt("step")):o.toggle(id);
                 if(item!=null && item.kind.equals("course"))app.timetable.changed();
-                BoardWidget.refresh(this);
+                if(!step)BoardWidget.refresh(this);
                 long revision=android.database.DatabaseUtils.longForQuery(o.sql(),"SELECT value FROM archive_revision",null);
                 JSONObject change=new JSONObject().put("revision",revision);
+                if(step&&item==null)change.put("stale",true);
                 if(item!=null && revision==p.optLong("revision",-1)+1)change.put("item",Organizer.json(item));
                 return change;
             }

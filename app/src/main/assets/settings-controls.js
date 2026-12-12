@@ -45,23 +45,23 @@ function prepareSheetChoices(root=$('#sheetBody')){
   });
   syncSheetChoices();
 }
-function openSheetChoice(field,button){
-  if(field.disabled)return;
+function openSheetChoice(control,button){
+  if(control.disabled)return;
   choiceTrigger=button;
   $('#choiceTitle').textContent=button.dataset.label;
   const body=$('#choiceBody');
   body.replaceChildren();
   function commit(value){
-    if(!field.isConnected || field.disabled){closeChoice();return;}
-    field.value=value;
-    field.dispatchEvent(new Event('input',{bubbles:true}));
-    field.dispatchEvent(new Event('change',{bubbles:true}));
+    if(!control.isConnected || control.disabled){closeChoice();return;}
+    control.value=value;
+    control.dispatchEvent(new Event('input',{bubbles:true}));
+    control.dispatchEvent(new Event('change',{bubbles:true}));
     syncSheetChoices();closeChoice();
   }
-  if(field.tagName==='SELECT'){
+  if(control.tagName==='SELECT'){
     const list=document.createElement('div');
     list.className='choice-options';
-    for(const option of field.options){
+    for(const option of control.options){
       const item=document.createElement('button');
       item.type='button';item.className='choice-option';item.textContent=option.textContent;
       item.disabled=option.disabled;item.setAttribute('aria-pressed',String(option.selected));
@@ -69,10 +69,31 @@ function openSheetChoice(field,button){
     }
     body.append(list);
   }else{
-    const [hour,minute]=(field.value||'00:00').split(':');
+    const [hour,minute]=(control.value||'00:00').split(':');
     const form=document.createElement('form');form.className='time-choice';
-    form.innerHTML='<div class="grid2"><label class="form-group"><span class="form-label">小时</span><input class="form-input" name="hour" inputmode="numeric" maxlength="2" pattern="([01]?[0-9]|2[0-3])" required></label><label class="form-group"><span class="form-label">分钟</span><input class="form-input" name="minute" inputmode="numeric" maxlength="2" pattern="[0-5]?[0-9]" required></label></div><button type="button" class="primary-btn" type="submit">确定</button>';
-    form.elements.hour.value=hour;form.elements.minute.value=minute;
+    form.innerHTML=group(
+      field('小时',input('hour',hour,'text','inputmode="numeric" maxlength="2" pattern="([01]?[0-9]|2[0-3])" enterkeyhint="next" required')),
+      field('分钟',input('minute',minute,'text','inputmode="numeric" maxlength="2" pattern="[0-5]?[0-9]" enterkeyhint="done" required'))
+    )+'<p class="time-error" role="alert" hidden></p><footer>'+
+      (!control.required&&control.value?'<button type="button" class="secondary">清除时间</button>':'')+saveButton('确定')+'</footer>';
+    const clear=form.querySelector('.secondary');
+    if(clear)clear.onclick=()=>commit('');
+    const error=form.querySelector('.time-error');
+    form.addEventListener('invalid',event=>{
+      event.preventDefault();
+      const invalid=form.querySelector('input:invalid');
+      error.textContent=invalid===form.elements.hour?'小时请填 0 到 23':'分钟请填 0 到 59';
+      error.hidden=false;
+      invalid.focus();
+    },true);
+    form.oninput=()=>{error.hidden=true;};
+    form.onfocusin=event=>{if(event.target.tagName==='INPUT')event.target.select();};
+    form.elements.hour.onkeydown=event=>{
+      if(event.key==='Enter'&&!event.isComposing){
+        event.preventDefault();
+        if(form.elements.hour.reportValidity())form.elements.minute.focus();
+      }
+    };
     form.onsubmit=e=>{e.preventDefault();commit(form.elements.hour.value.padStart(2,'0')+':'+form.elements.minute.value.padStart(2,'0'));};
     body.append(form);
   }

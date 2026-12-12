@@ -5,7 +5,7 @@ const tabs={today:'今日',course:'日程',chat:'对话',archive:'归档',settin
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const btn=(label,action,id='',cls='link')=>`<button type="button" class="${cls}" data-a="${action}" data-id="${esc(id)}">${esc(label)}</button>`;
 const box=html=>`<div class="card">${html}</div>`, empty=t=>`<p class="empty">${esc(t)}</p>`;
-const pad=x=>String(x).padStart(2,'0'), ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const pad=x=>String(x).padStart(2,'0'), ymd=d=>`${String(d.getFullYear()).padStart(4,'0')}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
 const day=(offset=0)=>{let d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()+offset);return d};
 const local=t=>{let d=new Date(t);return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`};
 const stamp=t=>t?new Date(t).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}):'';
@@ -77,6 +77,13 @@ function sessionHistory(before){
  modal('历史会话',body,btn('搜索正文','searchHistory','','secondary')+(before?btn('回到最近','sessionHistory','','secondary'):'')+(page.length>40?btn('更早会话','sessionHistory',entries[39].id,'secondary'):'')+btn('关闭','close','','secondary'));
 }
 let historyRequest=0;
+function cancelHistorySearch(){
+ const output=$('#historyHits');
+ if(!output?.hasAttribute('aria-busy'))return;
+ output.removeAttribute('aria-busy');
+ output.dataset.request='';
+ Device.searchHistory(0,'',0);
+}
 function historyResult(request,raw){
  const output=$('#historyHits');
  if(sheet.open && output && output.dataset.request===String(request))
@@ -84,37 +91,50 @@ function historyResult(request,raw){
 }
 function searchHistory(){
  const search=field('搜索会话正文',input('historyTerm','','search','maxlength="160" required enterkeyhint="search"'));
- modal('搜索历史会话',search+'<div id="historyHits" aria-live="polite"></div>',
+ modal('搜索历史会话',search+'<div id="historyStatus" role="status"></div><div id="historyHits"></div>',
    btn('返回会话列表','sessionHistory','','secondary')+saveButton('搜索'),f=>run(f.get('historyTerm').trim(),0));
- const output=$('#historyHits'),term=$('#sheetForm').elements.historyTerm;
- let current='';
- function run(q,before){
-   if(!q)return;
-   current=q;
+ const output=$('#historyHits'),term=$('#sheetForm').elements.historyTerm,status=$('#historyStatus');
+ let current='',cursor=0,shown=0;
+ function run(query,before){
+   if(!query){status.textContent='请输入搜索内容';return;}
+   if(output.hasAttribute('aria-busy')&&current===query&&cursor===before)return;
+   current=query;cursor=before;
+   term.blur();
    const request=++historyRequest;
    output.dataset.request=String(request);
-   if(!before)output.innerHTML='';
+   if(!before){output.replaceChildren();shown=0;sheet.scrollTop=0;}
    output.querySelector('.more-hits')?.remove();
+   output.querySelector('.history-error')?.remove();
+   status.textContent=before?'正在加载更早的消息…':'正在搜索…';
    output.setAttribute('aria-busy','true');
-   Device.searchHistory(request,q,before);
+   Device.searchHistory(request,query,before);
  }
- term.addEventListener('input',()=>{output.dataset.request='';output.replaceChildren();output.removeAttribute('aria-busy');});
+ function more(label,before){
+   const button=document.createElement('button');button.type='button';button.className='secondary more-hits';button.textContent=label;
+   button.onclick=()=>run(current,before);output.append(button);
+ }
+ term.addEventListener('input',()=>{
+   cancelHistorySearch();output.replaceChildren();status.textContent='';
+ });
  output.addEventListener('history-results',e=>{
    output.removeAttribute('aria-busy');
+   output.dataset.request='';
    const result=e.detail;
-   if(result.error){notify(result.error);return;}
+   if(result.error){
+     status.textContent=shown?'已显示 '+shown+' 条':'';
+     const error=document.createElement('p');error.className='history-error';error.setAttribute('role','alert');error.textContent=result.error;
+     output.append(error);more('重新加载',cursor);return;
+   }
    const hits=result.rows.slice(0,40);
-   if(!hits.length && !output.childElementCount){output.innerHTML=empty('没有匹配的消息');return;}
-   for(const hit of hits){
+   shown+=hits.length;
+   status.textContent=(result.rows.length>40?'已显示 ':'共 ')+shown+' 条匹配消息';
+   if(!shown){output.innerHTML=empty('没有匹配的消息');return;}
+   const pattern=searchPattern(current);
+   output.insertAdjacentHTML('beforeend',hits.map(hit=>{
      const meta=new Date(hit.at).toLocaleString('zh-CN')+' · '+(hit.role==='user'?'我':'智理');
-     const pos=hit.excerpt.toLowerCase().indexOf(current.toLowerCase());
-     const preview=pos<0?esc(hit.excerpt):esc(hit.excerpt.slice(0,pos))+'<mark>'+esc(hit.excerpt.slice(pos,pos+current.length))+'</mark>'+esc(hit.excerpt.slice(pos+current.length));
-     output.insertAdjacentHTML('beforeend','<div class="session-row"><button type="button" class="bare session-open" data-a="source" data-id="'+esc(hit.id)+'"><strong>'+preview+'</strong><small>'+esc(meta)+'</small></button></div>');
-   }
-   if(result.rows.length>40){
-     const more=document.createElement('button');more.type='button';more.className='secondary more-hits';more.textContent='更早的匹配消息';
-     more.onclick=()=>run(current,hits[hits.length-1].id);output.append(more);
-   }
+     return '<div class="session-row"><button type="button" class="bare session-open" data-a="source" data-id="'+esc(hit.id)+'"><strong>'+markedText(hit.excerpt,pattern)+'</strong><small>'+esc(meta)+'</small></button></div>';
+   }).join(''));
+   if(result.rows.length>40)more('更早的匹配消息',hits[hits.length-1].id);
  });
  term.focus();
 }
@@ -175,8 +195,32 @@ function nav(t){
    if(tab!=='chat' && (tab!=='archive'||tab===previous))active.scrollTop=0;
  }
 }
+const discardChanges=$('#discardChanges');
+let recordEditor=null;
+function watchRecordEditor(previouslyChanged=false,read=null){
+ const signature=()=>JSON.stringify([Array.from(new FormData($('#sheetForm'))),Array.from(sheet.querySelectorAll('.check-edit-row'),row=>row.dataset.original)]);
+ const initial=signature();
+ recordEditor={read,changed:()=>previouslyChanged||initial!==signature()};
+}
+function requestSheetClose(after){
+ function leave(){
+   closeSheet();
+   if(after)after();
+ }
+ if(!recordEditor?.changed()){leave();return;}
+ $('#discardEdits').onclick=()=>{
+   try{leave();}catch(error){notify(error.message);}
+ };
+ discardChanges.showModal();
+}
+$('#keepEditing').onclick=()=>discardChanges.close();
+discardChanges.addEventListener('close',()=>{if(!discardChanges.open)$('#discardEdits').onclick=null;});
+sheet.addEventListener('cancel',event=>{event.preventDefault();requestSheetClose();});
 function modal(title,body,foot,save){
  const replacing=sheet.open;
+ cancelHistorySearch();
+ recordEditor=null;
+ if(discardChanges.open)discardChanges.close();
  window.onUpdateProgress=null;
  $('#sheetTitle').textContent=title;
  $('#sheetBody').innerHTML=body;
@@ -189,6 +233,9 @@ function modal(title,body,foot,save){
  sheet.scrollTop=0;
 }
 function closeSheet(){
+ cancelHistorySearch();
+ recordEditor=null;
+ if(discardChanges.open)discardChanges.close();
  closeChoice();
  if(sheet.open){sheet.close();sheet.inert=true;}
 }
@@ -200,7 +247,15 @@ sheet.addEventListener('close',()=>{
    if(secret)secret.value='';
  }
 });
-function goBack(){if(closeChoice())return true;if(sheet.open){closeSheet();return true}if(tab==='settings'&&settingsSection){openSettingsSection('');return true}if(tab==='today'&&boardDateKey){selectBoardDate(day());return true}if(tab!=='today'){nav('today');return true}return false}
+function goBack(){
+ if(discardChanges.open){discardChanges.close();return true;}
+ if(closeChoice())return true;
+ if(sheet.open){requestSheetClose();return true;}
+ if(tab==='settings'&&settingsSection){openSettingsSection('');return true;}
+ if(tab==='today'&&boardDateKey){selectBoardDate(day());return true;}
+ if(tab!=='today'){nav('today');return true;}
+ return false;
+}
 function openTarget(id,chat){if(chat)currentChat();refresh();if(chat){if(id){replyTarget=id;saveComposer();}nav('chat');$('#input').focus()}else if(byId(id))detail(id)}
 function source(mid){
  closeSheet();
@@ -226,33 +281,74 @@ function send(batch=false){const input=$('#input');let body=input.value.trim();
  if(S.currentSession!==previousSession)notify("已自动开始新会话，之前的消息可在历史会话查看");
 }
 function batchPanel(all=false){
- const local=S.drafts.filter(d=>d.session_id===S.session);
- const cards=all?S.drafts:local;
- const scope=all?btn('只看本会话','batch','','secondary'):(cards.length<S.drafts.length?btn('查看全部待确认（'+S.drafts.length+'）','batchAll','','secondary'):'');
- const choices=cards.map(d=>{
-   const times=itemTimes(d.item).map(pair=>pair.join(' '));
-   return `<label class="card batch-choice"><input type="checkbox" name="choice" value="${d.id}" ${d.session_id===S.session?'checked':''}><span><strong>${esc(d.item.title)}</strong><small>${esc([d.item.category,...times].join(' · '))}</small></span></label>`;
- }).join('');
- const more='<details class="batch-options"><summary>更多整理选项</summary>'+btn('全选 / 反选','selectAll')+field('统一分类（可选）',input('category','','text','placeholder="保留每张卡片的分类"'))+btn('从近期对话提取','extract')+'</details>';
- const body=cards.length?'<p class="hint">勾选要入库的条目，入库后自动配置提醒并保留来源溯源：</p>'+choices+more:empty('本会话没有待确认的整理卡');
- const footer=scope+(cards.length?saveButton('一键存入所选'):btn('从近期对话提取','extract','','primary-btn'));
- modal('✨ 批量整理确认清单（'+cards.length+' 项）',body,footer,f=>{const ids=f.getAll('choice').map(Number);if(!ids.length)throw Error('请至少选择一张卡片');mutate('accept',{ids,category:f.get('category').trim()},'已存入归档');closeSheet()});
+ const session=S.currentSession, drafts=S.drafts;
+ const local=drafts.filter(card=>card.session_id===session);
+ const selected=new Set(local.map(card=>card.id));
+ const scope=local.length<drafts.length?'<button type="button" class="link" id="batchScope"></button>':'';
+ const choices='<div class="batch-header"><span id="batchCount" role="status"></span><button type="button" id="batchSelect" class="link"></button></div><div id="batchChoices"></div>';
+ const options='<details class="batch-options"><summary>更多整理选项</summary>'+field('统一分类（可选）',input('category','','text','maxlength="32" placeholder="保留每张卡片的分类"'))+'</details>';
+ const hint='<p class="hint">仅提取当前会话中已发送的内容。待发文字和附件会保留在输入框。</p>';
+ modal('批量确认',scope+choices+options+hint,saveButton('存入所选')+btn('从近期对话提取','extract'),form=>{
+   const ids=form.getAll('choice').map(Number);
+   if(!ids.length)throw Error('请至少选择一张卡片');
+   mutate('accept',{ids,category:form.get('category').trim()},'已存入归档');closeSheet();
+ });
+ const list=$('#batchChoices'),select=$('#batchSelect'),commit=$('#sheetFoot [type=submit]');
+ const details=$('.batch-options'),extract=$('#sheetFoot [data-a=extract]'),tip=$('#sheetBody .hint');
+ function updateCount(){
+   const count=list.querySelectorAll(':checked').length,total=list.querySelectorAll('input').length;
+   $('#batchCount').textContent=(all?'全部会话':'本会话')+' · 已选 '+count+'/'+total;
+   select.textContent=count===total?'清空选择':'全选';
+   commit.disabled=!count;
+   commit.textContent=count?'存入 '+count+' 项':'存入所选';
+ }
+ function display(){
+   const cards=all?drafts:local;
+   if(scope)$('#batchScope').textContent=all?'只看本会话':'查看全部待确认（'+drafts.length+'）';
+   list.innerHTML=cards.map(card=>{
+     const item=card.item,times=itemTimes(item).map(pair=>pair.join(' '));
+     const origin=card.session_id!==session?'<em>其他会话</em>':'';
+     return `<label class="batch-choice"><input type="checkbox" name="choice" value="${card.id}" ${selected.has(card.id)?'checked':''}><span><strong>${esc(item.title)}</strong><small>${origin}${esc([item.category,...times].join(' · '))}</small></span></label>`;
+   }).join('')||empty('本会话没有待确认的整理卡');
+   $('.batch-header').hidden=details.hidden=commit.hidden=!cards.length;
+   extract.className=cards.length?'secondary':'primary-btn';
+   if(cards.length)details.append(extract,tip);
+   else{$('#sheetBody').append(tip);$('#sheetFoot').append(extract);}
+   updateCount();
+ }
+ if(scope)$('#batchScope').onclick=()=>{all=!all;display();};
+ function remember(check){
+   if(check.checked)selected.add(Number(check.value));else selected.delete(Number(check.value));
+ }
+ list.onchange=event=>{remember(event.target);updateCount();};
+ select.onclick=()=>{
+   const enable=!!list.querySelector('input:not(:checked)');
+   for(const check of list.querySelectorAll('input')){check.checked=enable;remember(check);}
+   updateCount();
+ };
+ display();
 }
 function action(act,id=''){
+ if(recordEditor&&['toggleDetail','delete','source'].includes(act)&&recordEditor.changed()){
+   requestSheetClose(()=>action(act,id));return;
+ }
  switch(act){
- case 'close':closeSheet();break;
+ case 'close':requestSheetClose();break;
  case 'nav':navigateTab(id);break;
  case 'settingsSection':openSettingsSection(id);break;
  case 'pickBoardDate':pickBoardDate();break;
  case 'boardToday':closeSheet();selectBoardDate(day());break;
  case 'boardAgenda':openAgenda(ymd(boardDate()),'');break;
  case 'newBoardTask':editor({kind:'task',title:'',category:'生活',planDate:ymd(boardDate())});break;
+ case 'newHabit':editor({kind:'habit',title:'',category:'习惯'});break;
  case 'archiveChips':editArchiveChips();break;
  case 'completed':showCompleted=!showCompleted;renderToday();break;
  case 'todayMore':modal('今日',setting('桌面小组件','','widget')+setting('切换深浅色','','quickTheme'),btn('关闭','close','','secondary'));break;
  case 'archiveNew':modal('新建',setting('手动新建记录','','manual')+setting('新建分类','','editCategory'),btn('取消','close','','secondary'));break;
  case 'archiveMode':aiSearch=id==='ai';renderArchive();$('#search').focus();break;
- case 'clearQuery':terms='';renderArchive();$('#search').focus();break;
+ case 'askArchive':askArchive();break;
+ case 'clearQuery':if(aiSearch){archiveQuestion='';searchTurn=0;}else terms='';renderArchive();$('#search').focus();break;
+ case 'resetArchive':cat=type=tag=terms='';renderArchive();$('#categoryChips').scrollLeft=0;break;
  case 'fullCourse':closeSheet();api('openTimetable',{route:id||'schedules',scheduleId:agendaSchedule||''});break;
  case 'scheduleTools':scheduleTools();break;
  case 'agendaToday':weekOffset=0;selectedWeekday=(day().getDay()+6)%7;draw();break;
@@ -263,6 +359,8 @@ function action(act,id=''){
    editor({kind:'task',category:'生活',title:'',detail:'',planDate});break;
  }
  case 'taskRange':chooseTaskRange(id);break;
+ case 'shiftRange':shiftAgenda(Number(id));break;
+ case 'resetRange':chooseTaskRange(taskRangeMode==='month'?'month':'week');break;
  case 'moreRangeTasks':rangeTaskLimit+=rangeTaskPage;renderRangeTasks();break;
  case 'archiveCourse':api('openTimetable',{item:Number(id)});break;
  case 'searchHistory':searchHistory();break;
@@ -301,8 +399,9 @@ function action(act,id=''){
  case 'editDraft':editor(S.drafts.find(d=>d.id===Number(id)).item,Number(id));break;
  case 'batch':batchPanel();break;
  case 'batchAll':batchPanel(true);break;
- case 'selectAll':{let checks=[...sheet.querySelectorAll('[name=choice]')],on=checks.some(c=>!c.checked);checks.forEach(c=>c.checked=on);break}
- case 'extract':currentChat();if(!S.text.active)throw Error('从近期对话批量提取需要启用文本模型');closeSheet();batchRequested=true;if($('#input').value.trim())send(true);else{chatThrough=null;mutate('send',{body:'请批量整理近期对话中尚未归档、尚未生成待确认卡的事项。',batch:true})}break;
+ case 'extract':
+   if(!S.text.active)throw Error('从近期对话批量提取需要启用文本模型');
+   sendText('请批量整理近期对话中尚未归档、尚未生成待确认卡的事项。',true);break;
  case 'attach':modal('添加网页',field('网页链接',input('url','','url','required placeholder="https://…"')),saveButton('添加网页'),f=>{mutate('webpage',{url:f.get('url')});closeSheet()});break;
  case 'chooseFile':closeSheet();api('file',{kind:'document'});break;
  case 'unfile':mutate('unfile');break;
@@ -314,8 +413,8 @@ function action(act,id=''){
  }}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;try{action(b.dataset.a,b.dataset.id)}catch(error){notify(error.message)}});
 $('#sheetForm').addEventListener('submit',e=>{e.preventDefault();try{submitSheet?.(new FormData(e.target))}catch(error){notify(error.message)}});
-document.addEventListener('input',e=>{if(e.target.id==='search'&&!e.isComposing){terms=e.target.value;$('#clearQuery').hidden=!terms;renderArchiveResults(90)}});
-$('#search').addEventListener('compositionend',e=>{terms=e.target.value;$('#clearQuery').hidden=!terms;renderArchiveResults(90)});
+$('#search').addEventListener('input',event=>{if(!event.isComposing)archiveInput(event.target.value);});
+$('#search').addEventListener('compositionend',event=>archiveInput(event.target.value));
 // Keep focus on the composer until the tap finishes. Some Android IMEs resize the
 // page between pointer-down and click when the button takes focus.
 $('.composer-row').addEventListener('mousedown',e=>{if(e.target.closest('button'))e.preventDefault()});
@@ -353,7 +452,7 @@ $('#input').addEventListener('keydown',e=>{
     e.preventDefault();if(!S.busy)try{send()}catch(error){notify(error.message)}
  }
 });
-sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeSheet()}});
+sheet.addEventListener('click',e=>{if(e.target===sheet){const r=sheet.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)requestSheetClose()}});
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',event=>{S.systemDark=event.matches;draw();});
 setInterval(()=>{
  if(document.hidden||sheet.open)return;

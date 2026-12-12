@@ -172,10 +172,11 @@ function viewAction(act,id){
    const options=values=>Object.fromEntries([['','全部'],...values.map(x=>[x,'#'+x])]);
    modal('筛选归档',field('内容类型',select('kind',{'':'全部',...kinds},type))+field('标签',select('tag',options(tags),tag)),btn('手动新建记录','manual','','secondary')+saveButton('应用筛选'),f=>{type=f.get('kind');tag=f.get('tag');closeSheet();draw()});break;
  }
- case 'aiSearch':aiSearch=!aiSearch;renderArchive();$('#search').focus();break;
  case 'backupAll':case 'restoreAll':api('transfer',{restore:act==='restoreAll'});break;
  case 'subcheck':{
-   const [itemId,index]=id.split(',').map(Number),i=byId(itemId);
+   const [itemId,index]=id.split(',').map(Number);
+   if(tab==='archive'){toggleArchiveStep(itemId,index);break;}
+   const i=byId(itemId);
    mutate('edit',{item:{...i,checks:i.checks.map((c,n)=>n===index?{...c,done:!c.done}:c)}});break;
  }
  case 'calendarItems':{
@@ -250,20 +251,23 @@ function widgetGallery(){
  const wallpaper=widgetSize==='lock'?'glass-bg':{dark:'dark-bg',morandi:'morandi-bg',glass:'glass-bg',light:''}[widgetSkin];
  modal('桌面小组件样式库',choices(sizes,widgetSize,'widgetSize')+(variants[widgetSize].length>1?choices(variants[widgetSize],widgetVariant,'widgetVariant','样式：'):'')+(widgetSize==='lock'?'':choices(skins,widgetSkin,'widgetSkin'))+`<div class="widget-wallpaper ${wallpaper}">${body}</div><p class="widget-note">此处为样式预览。点下方按钮可查看本机支持添加的桌面组件。</p>`,btn('选择桌面组件','widget','','primary-btn'));
 }
-$('#search').addEventListener('keydown',e=>{
- if(e.key==='Enter'&&!e.isComposing&&aiSearch&&terms.trim()){
-   e.preventDefault();
-   if(!S.text.active){notify('请先在设置中启用文本模型');return}
-   if(S.busy){notify("上一条请求仍在处理中");return;}
-   if(S.file){notify("请先在对话中处理已选择的附件");return;}
-   try{
-     currentChat();api("send",{body:"请根据已归档的记录回答，不创建整理卡："+terms.trim()});
-     refresh();
-     searchTurn=S.messages.filter(m=>m.role==="user").at(-1)?.id||0;
-     renderArchive();
-   }catch(error){notify(error.message)}
-
- }
+function askArchive(){
+ const question=archiveQuestion.trim();
+ if(!aiSearch||!question)return;
+ if(!S.text.active){notify('请先启用文本模型');return;}
+ if(S.busy){notify('上一条请求仍在处理中');return;}
+ currentChat();
+ api('send',{body:'请根据已归档的记录回答，不创建整理卡：'+question,textOnly:true});
+ $('#search').blur();
+ refresh();
+ searchTurn=S.messages.filter(message=>message.role==='user').at(-1)?.id||0;
+ renderArchive();
+}
+$('#search').addEventListener('keydown',event=>{
+ if(event.key!=='Enter'||event.isComposing||event.keyCode===229)return;
+ event.preventDefault();
+ if(aiSearch)try{askArchive();}catch(error){notify(error.message);}
+ else event.target.blur();
 });
 
 function scheduleTools(){

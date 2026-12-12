@@ -82,9 +82,10 @@ public final class ProfileFixture implements AutoCloseable {
         try{
             sql.execSQL("INSERT INTO category SELECT ?,'blue',coalesce(max(position),-1)+1 FROM category",new Object[]{marker+"分类"});
             var old=new Ledger.Item();
-            old.title="保研材料清单"+marker;old.kind="note";old.done=true;
+            old.title="保研材料清单"+marker;old.kind="checklist";old.done=true;
             old.detail="归档正文".repeat(200)+"纸质版在蓝色文件袋";
-            old.metadata=new JSONObject().put("tags",new JSONArray().put("远航标签")).toString();
+            JSONObject step=new JSONObject().put("id","print1212").put("text","推荐信签章后放入白色信封").put("done",true);
+            old.metadata=new JSONObject().put("tags",new JSONArray().put("远航标签")).put("checks",new JSONArray().put(step)).toString();
             app.db.save(old);
             for(int n=0;n<121;n++){
                 var other=new Ledger.Item();
@@ -92,9 +93,9 @@ public final class ProfileFixture implements AutoCloseable {
             }
             if(app.db.contextItems(0,0).stream().anyMatch(item->item.id==old.id))
                 throw new AssertionError("fixture still in generic catalog");
-            for(String q:new String[]{"保研材料清单","远航标签","蓝色文件袋"}){
+            for(String q:new String[]{"保研材料清单","远航标签","蓝色文件袋","推荐信签章"}){
                 var hit=ArchiveLookup.find(app.db,q).get(0);
-                if(hit.item().id!=old.id || (q.equals("蓝色文件袋")&&!hit.detail().contains(q)))
+                if(hit.item().id!=old.id || ((q.equals("蓝色文件袋")||q.equals("推荐信签章"))&&!hit.detail().contains(q)))
                     throw new AssertionError("archive search by "+q);
             }
             sql.setTransactionSuccessful();
@@ -148,6 +149,10 @@ public final class ProfileFixture implements AutoCloseable {
                             String url=parts.getJSONObject(1).getJSONObject("image_url").getString("url");
                             if(!url.startsWith("data:image/png;base64,")||messages.length()!=1)throw new AssertionError("synthetic image");
                             image=true;answer="蓝色";
+                        }else if("请批量整理近期对话中尚未归档、尚未生成待确认卡的事项。".equals(prompt)){
+                            if(messages.toString().contains("未发送草稿验收")||messages.toString().contains("pending.invalid"))
+                                throw new AssertionError("composer data sent during history extraction");
+                            answer="{\"reply\":\"仅整理已发送的会话\",\"items\":[]}";
                         }else if(prompt instanceof String body && body.startsWith(marker+"预算 #")){
                             int size=0;
                             for(int i=0;i<messages.length();i++)size+=messages.getJSONObject(i).getString("content").length();
@@ -172,7 +177,10 @@ public final class ProfileFixture implements AutoCloseable {
                             }else{
                             if(messages.length()!=2 || !lookup.contains("保研材料清单"+marker) || lookup.contains("无关占位"))
                                 throw new AssertionError("archive search included wrong context");
-                            answer=new JSONObject().put("reply","已找到旧清单。"+marker)
+                            boolean stepQuestion=new JSONObject(lookup).getString("问题").equals("推荐信签章");
+                            if(stepQuestion&&!new JSONObject(lookup).getJSONArray("匹配记录").getJSONObject(0).getString("正文节选").contains("白色信封"))
+                                throw new AssertionError("checklist step missing in excerpt");
+                            answer=new JSONObject().put("reply",(stepQuestion?"签章后放入白色信封。":"已找到旧清单。")+marker)
                                 .put("items",new JSONArray().put(new JSONObject().put("kind","task").put("title","不可保存"))).toString();
                             }
                         }else if(prompt instanceof String text && text.contains(marker+"问课")){

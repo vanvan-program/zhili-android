@@ -44,19 +44,26 @@ public final class MigrationAudit {
     public void pagerClean(){app.org.sql().delete("item","category=? AND title LIKE ?",new String[]{"分页125","分页125·%"});}
     public String measurePages()throws Exception{
         JSONObject query=new JSONObject().put("category","分页125").put("tag","百分%_号");
-        Set<Long> ids=new HashSet<>();boolean more=true;int offset=0;
+        Set<Long> ids=new HashSet<>();boolean more=true;int pages=0;
+        long before=Long.MAX_VALUE;
         while(more){
-            JSONObject page=ArchivePage.read(app.db,query.put("offset",offset));
+            JSONObject page=ArchivePage.read(app.db,query.put("before",before));
             JSONArray items=page.getJSONArray("items");
-            for(int n=0;n<items.length();n++)if(!ids.add(items.getJSONObject(n).getLong("id")))throw new AssertionError("duplicate page row");
-            offset+=items.length();more=page.getBoolean("more");
+            if(items.length()==0||items.length()>ArchivePage.SIZE)throw new AssertionError("invalid page size");
+            for(int n=0;n<items.length();n++){
+                long id=items.getJSONObject(n).getLong("id");
+                if(id>=before||!ids.add(id))throw new AssertionError("duplicate or unordered row");
+                before=id;
+            }
+            pages++;more=page.getBoolean("more");
         }
-        if(ids.size()!=1500)throw new AssertionError("incomplete archive pages: "+ids.size());
+        if(ids.size()!=1500||pages!=38)throw new AssertionError("incomplete archive pages: "+ids.size());
+        query.remove("before");
         long[] samples=new long[7];
         for(int n=0;n<samples.length;n++){
             int number=1499-n;
             long start=SystemClock.elapsedRealtimeNanos();
-            JSONObject page=ArchivePage.read(app.db,query.put("offset",0).put("query","中文 搜索 "+number));
+            JSONObject page=ArchivePage.read(app.db,query.put("query","中文 搜索 "+number));
             samples[n]=(SystemClock.elapsedRealtimeNanos()-start)/1000;
             if(page.getJSONArray("items").length()!=1)throw new AssertionError("unexpected native search result");
         }

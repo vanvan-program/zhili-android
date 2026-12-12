@@ -42,8 +42,14 @@ final class ArchiveLookup {
             while(rows.moveToNext()){
                 if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException();
                 Ledger.Item item=new Ledger.Item(rows);
-                String title=item.title.toLowerCase(Locale.ROOT),detail=item.detail.toLowerCase(Locale.ROOT);
-                JSONArray labels=Organizer.object(item.metadata).optJSONArray("tags");
+                var fields=Organizer.object(item.metadata);
+                String content=item.detail;
+                if("checklist".equals(item.kind)){
+                    String checks=ArchivePage.checklistText(fields);
+                    if(!checks.isEmpty())content+=content.isEmpty()?checks:"\n"+checks;
+                }
+                String title=item.title.toLowerCase(Locale.ROOT),detail=content.toLowerCase(Locale.ROOT);
+                JSONArray labels=fields.optJSONArray("tags");
                 String kind=switch(item.kind){
                     case "task"->"待办";case "event"->"日程";case "course"->"课程";case "idea"->"灵感";
                     case "note"->"笔记";case "habit"->"习惯";case "checklist"->"清单";default->"";
@@ -59,8 +65,8 @@ final class ArchiveLookup {
                 }
                 if(score==0)continue;
                 if(best.size()==LIMIT && score<best.peek().score())continue;
-                int from=Math.max(0,Math.min(offset,item.detail.length())-100);
-                String excerpt=item.detail.substring(from,Math.min(from+700,item.detail.length()));
+                int from=Math.max(0,Math.min(offset,content.length())-100);
+                String excerpt=content.substring(from,Math.min(from+700,content.length()));
                 best.offer(new Hit(item,score,(from>0?"…":"")+excerpt));
                 if(best.size()>LIMIT)best.remove();
             }

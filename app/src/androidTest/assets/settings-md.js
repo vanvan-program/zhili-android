@@ -12,10 +12,26 @@ action('reviewOptions');
 const timeField=sheet.querySelector('[name=reviewTime]');
 timeField.nextElementSibling.click();
 const clockForm=choiceDialog.querySelector('form');
-clockForm.elements.hour.value='7';clockForm.elements.minute.value='05';
-clockForm.requestSubmit();
+expect(!clockForm.querySelector('.secondary'),'required time cannot be cleared');
+clockForm.elements.hour.value='24';clockForm.elements.minute.value='05';
+clockForm.querySelector('.primary-btn').click();
+expect(choiceDialog.open&&!clockForm.querySelector('.time-error').hidden,'invalid hour');
+clockForm.elements.hour.value='7';clockForm.elements.minute.value='60';
+clockForm.querySelector('.primary-btn').click();
+expect(choiceDialog.open&&clockForm.querySelector('.time-error').textContent.includes('分钟'),'invalid minute');
+clockForm.elements.minute.value='5';
+clockForm.querySelector('.primary-btn').click();
+expect(!choiceDialog.open&&timeField.nextElementSibling.textContent==='07:05','confirm by tap');
 expect(new FormData($('#sheetForm')).get('reviewTime')==='07:05','time value');
 goBack();
+for(const kind of ['habit','course']){
+ editor({kind,title:'时间测试',category:'测试',clock:'07:05'});
+ const timer=sheet.querySelector('[name=clock]');
+ timer.nextElementSibling.click();
+ choiceDialog.querySelector('.time-choice .secondary').click();
+ expect(!choiceDialog.open&&!timer.value&&timer.nextElementSibling.textContent==='请选择','clear optional '+kind);
+ goBack();
+}
 action('profile','text');
 const provider=sheet.querySelector('[name=provider]');
 provider.nextElementSibling.click();

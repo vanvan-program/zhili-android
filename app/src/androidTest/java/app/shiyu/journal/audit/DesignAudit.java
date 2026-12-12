@@ -266,6 +266,30 @@ public class DesignAudit extends Instrumentation {
                             }finally{db.endTransaction();}
                         }
                         js(app,"api('edit',{item:{kind:'task',category:'QA1221',title:'QA1221 测速',planDate:todayKey()}});refresh()");
+                    }else if(agenda.equals("workflow-search-seed")){
+                        result.putString("seed",js(app,"""
+                            const category='QA1212归档';
+                            for(const item of api('exportItems',{category}))if(['周一实验准备','正文验收'].includes(item.title))api('remove',{id:item.id});
+                            api('edit',{item:{kind:'checklist',category,title:'周一实验准备',checks:[
+                              {id:'abc1212',text:'核对数据',done:true},{id:'def1212',text:'打印归档验收 A+B',done:false}
+                            ],tags:['验收%_']}});refresh();
+                            return JSON.stringify(api('exportItems',{category}));
+                            """));
+                    }else if(agenda.equals("workflow-search")){
+                        js(app,"""
+                            nav('archive');
+                            const search=$('#search');
+                            search.value='打印归档验收 A+B';search.dispatchEvent(new Event('input',{bubbles:true}));
+                            """);
+                        ready(app,"!archiveTimer&&!loadingPage&&archiveShown===1&&$('#results .checklist-preview-item mark')?.textContent==='打印归档验收 A+B'");
+                        result.putString("search",js(app,asset("workflow-search.js")));
+                        ready(app,"!archiveTimer&&!loadingPage&&archiveShown===1&&$('#results .archive-preview mark')?.textContent==='<测试>&1212'");
+                        js(app,"""
+                            if($('#results .archive-preview').querySelectorAll('*').length!==1)throw Error('unsafe highlight');
+                            $('[data-a=resetArchive]').click();
+                            if(terms||cat||tag||type)throw Error('filters not cleared');
+                            """);
+                        ready(app,"!archiveTimer&&!loadingPage&&archiveShown>0");
                     }else if(agenda.equals("workflow-bench")){
                         result.putString("benchmark",js(app,asset("workflow-bench.js")));
                     }else if(agenda.equals("workflow-updates")){
@@ -574,8 +598,17 @@ public class DesignAudit extends Instrumentation {
                         f.arrange();
                         js(app,"currentChat();refresh();nav('chat');action('batch')");
                         ready(app,"sheet.querySelectorAll('[name=choice]').length===1 && sheet.querySelector('[name=choice]:checked').value==='"+f.newCard+"'");
-                        js(app,"sheet.querySelector('[data-a=batchAll]').click()");
+                        js(app,"$('#batchScope').click()");
                         ready(app,"sheet.querySelector('[value=\\\""+f.oldCard+"\\\"]').checked===false && sheet.querySelector('[value=\\\""+f.newCard+"\\\"]').checked");
+                        js(app,"$('#batchSelect').click();$('#batchScope').click()");
+                        ready(app,"new FormData($('#sheetForm')).getAll('choice').join(',')==='"+f.newCard+"'");
+                        js(app,"$('#batchScope').click()");
+                        ready(app,"sheet.querySelector('[name=choice][value=\\\""+f.oldCard+"\\\"]').checked");
+                        js(app,"$('#batchSelect').click()");
+                        ready(app,"$('#sheetFoot [type=submit]').disabled && !sheet.querySelector('[name=choice]:checked')");
+                        js(app,"$('#input').value='未发送草稿验收';saveComposer();flushComposer();api('webpage',{url:'https://pending.invalid/draft'});$('.batch-options [data-a=extract]').click()");
+                        ready(app,"!S.busy && S.messages.at(-1)?.body.includes('仅整理已发送的会话') && $('#input').value==='未发送草稿验收' && S.file==='pending.invalid'");
+                        f.verifyComposer();
                         js(app,"closeSheet();action('sessionHistory');sheet.querySelector('[data-a=searchHistory]').click();$('#sheetForm').elements.historyTerm.value="+JSONObject.quote(f.token)+";$('#sheetForm').requestSubmit()");
                         ready(app,"$('#historyHits').querySelectorAll('[data-a=source]').length===40 && !!$('#historyHits mark')");
                         js(app,"$('#historyHits .more-hits').click()");
@@ -597,7 +630,7 @@ public class DesignAudit extends Instrumentation {
                             }
                         }
                     }
-                    result.putString("improvements","current and all draft selection, paged cross-session search and jump, context limit retry, explicit item, oversized input, HTTP 400, picker cancellation, reattach without duplicate, failed attachment retry passed");
+                    result.putString("improvements","current and all draft selection, unsent text and attachment isolation, 160 character excerpt, paged cross-session search and jump, context limit retry, explicit item, oversized input, HTTP 400, picker cancellation, reattach without duplicate, failed attachment retry passed");
                     finish(Activity.RESULT_OK,result);return;
                 }
                 if(agenda.equals("seed-sessions")){
@@ -651,7 +684,7 @@ public class DesignAudit extends Instrumentation {
                         for(String mode:new String[]{"light","dark"}){
                             js(app,"prefs({theme:'"+mode+"'});nav('settings')");
                             shot(app,"settings-"+mode);
-                            js(app,"document.querySelector('[data-a=settingsDoc][data-id=guide]').click()");
+                            js(app,"openSettingsSection('about');document.querySelector('[data-a=settingsDoc][data-id=guide]').click()");
                             ready(app,"sheet.open && !!sheet.querySelector('.journal-md table td') && !!sheet.querySelector('.journal-md blockquote')");
                             var linkFilter=new android.content.IntentFilter(Intent.ACTION_VIEW);
                             linkFilter.addCategory(Intent.CATEGORY_BROWSABLE);

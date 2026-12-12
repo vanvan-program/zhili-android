@@ -72,6 +72,15 @@ function eventTimeOn(item,date){
  const finish=end===until?'次日 00:00':endClock;
  return {time:startClock,label:'至 '+finish,order:startClock};
 }
+function focusTiming(item,date,late){
+ if(item.kind==='course')return [item.clock,item.endClock].filter(Boolean).join(' – ')||courseSlot(item);
+ if(late)return timeLabel(item);
+ const event=eventTimeOn(item,date);
+ if(event)return event.time+' '+event.label;
+ if(item.planDate&&!plannedTime(item))return '全天';
+ const label=!plannedTime(item)?'提醒':item.kind==='task'||item.kind==='checklist'?'截止':'';
+ return [label,clock(new Date(moment(item)))].filter(Boolean).join(' ');
+}
 let todayClockDate='',todayClockUpdate;
 function tickToday(){
  if(todayClockDate!==todayKey()||!todayClockUpdate)renderToday();
@@ -99,19 +108,26 @@ function renderToday(){
  todayClockUpdate=()=>{
    const currentClock=clock(new Date());
    const upcoming=courses.filter(i=>!isToday||i.clock&&(i.endClock?i.endClock>currentClock:i.clock>=currentClock)).sort((a,b)=>(a.clock||'').localeCompare(b.clock||''));
-   const next=upcoming[0], focus=next||open[0]||overdue[0];
-   const active=isToday&&next&&next.clock<=currentClock;
-   const focusLabel=next?(!isToday?'当日课程':active?'正在上课':'下一节 · '+courseBadge(next,new Date())):open.length?(isToday?'今日待办':'当日待办'):overdue.length?'逾期待办':isToday?'今日安排':'当日安排';
-   const focusTime=next?[next.clock,next.endClock].filter(Boolean).join(' – '):focus?timeLabel(focus):'';
-   const focusPlace=next?next.location:focus?.category;
-   updateMarkup($('#todayFocus'),`<div class="focus-k"><i></i>${esc(focusLabel)}</div><div class="focus-t">${esc(focus?.title||(habits.length?'习惯打卡':done.length?'待办已完成':'当天暂无安排'))}</div><div class="focus-m">${focusTime?`<span>${icon('clock')}${esc(focusTime)}</span>`:''}${focusPlace?`<span>${icon(next?'pin':'tag')}${esc(focusPlace)}</span>`:''}</div><progress class="focus-progress" aria-label="当日完成进度" max="${total||1}" value="${completed}"></progress><div class="focus-f"><span>${S.options.homeCourse?(isToday?'剩余 ':'')+upcoming.length+' 节课 · ':''}${open.length+overdue.length} 件待办${habits.length?' · '+habits.length+' 项习惯':''}</span><span>已完成 ${completed}/${total}</span></div>`);
+   const next=upcoming[0], active=isToday&&next&&next.clock<=currentClock;
+   const focus=next||open[0]||overdue[0], late=!next&&!open.length&&!!focus;
+   const label=next?(!isToday?'当日课程':active?'正在上课':'下一节 · '+courseBadge(next,new Date()))
+     :late?'逾期未完成':(isToday?'今日':'当日')+(focus?.kind==='event'?'日程':focus?'待办':'安排');
+   const title=focus?.title||(total&&completed===total?'已全部完成':habits.length?'习惯打卡':courses.length?'课程已结束':'当天暂无安排');
+   const place=focus?.location||(!next&&focus?.category);
+   const meta=focus?`<span class="focus-m"><span>${icon('clock')}${esc(focusTiming(focus,date,late))}</span>${place?`<span>${icon(focus.location?'pin':'tag')}${esc(place)}</span>`:''}</span>`:'';
+   const body=`<span class="focus-k"><i></i>${esc(label)}</span><span class="focus-t">${esc(title)}</span>${meta}`;
+   const heading=focus?entryButton(focus,body+icon('chr'),'bare focus-open'):body;
+   const summary=[upcoming.length?(isToday?'剩余 ':'')+upcoming.length+' 节课':'',taskCount?(open.length+overdue.length)+' 件待办':'',habits.length?'习惯 '+checkedCount+'/'+habits.length:''].filter(Boolean).join(' · ');
+   const progress=total?`<progress class="focus-progress" aria-label="当日完成进度" max="${total}" value="${completed}"></progress><div class="focus-f"><span>${esc(summary)}</span><span>已完成 ${completed}/${total}</span></div>`:'';
+   updateMarkup($('#todayFocus'),heading+progress);
    updateMarkup($('#todayCoursesStrip'),courses.map(i=>entryButton(i,`${isToday&&i===next?`<span class="next-tag">${active?'进行中':'下一节'}</span>`:''}<div class="bar"></div><b>${esc(i.title)}</b><span>${esc([i.clock,i.endClock].filter(Boolean).join('–')||courseSlot(i))}</span><span>${esc(i.location)}</span>`,'cc-card '+accentClass(i)+(i===next?' next':''))).join('')||empty('当天没有课'));
  };
  todayClockDate=todayKey();
  todayClockUpdate();
- $('#todayDate').textContent=(date.getFullYear()!==day().getFullYear()?date.getFullYear()+'年':'')+`${date.getMonth()+1}月${date.getDate()}日`;
+ $('#todayDate').textContent=`${date.getMonth()+1}月${date.getDate()}日`;
  $('#todayDate').setAttribute('aria-label',key+'，选择日期');
- $('#view-today .page-subtitle span').textContent=weekdays[(date.getDay()+6)%7];
+ $('#boardReturn').hidden=isToday;
+ $('#view-today .page-subtitle span').textContent=(date.getFullYear()!==day().getFullYear()?date.getFullYear()+'年 · ':'')+weekdays[(date.getDay()+6)%7];
  $('#todayWeekMeta').hidden=!S.options.homeCourse||!!(board&&!board.id);
  $('#todayWeekMeta').textContent=' · '+weekLabel(date,board?.semester);
  updateMarkup($('#todayPending'),isToday&&S.drafts.length?`<button type="button" class="pend-bar" data-a="batchAll"><span class="num">${S.drafts.length}</span><b>条整理卡待确认<small>来自 ${new Set(S.drafts.map(d=>d.session_id)).size} 段对话 · 确认后安排提醒</small></b><span class="go">去确认 ${icon('chr')}</span></button>`:'');
@@ -121,15 +137,16 @@ function renderToday(){
    const small=late?`${t.getMonth()+1}/${t.getDate()}`:part?.label||'';
    return `<div class="today-row ${late?'od':''} ${i.done?'done':''}"><button type="button" class="chk-hit" data-a="toggle" data-id="${esc(i.id)}" aria-label="${esc((i.done?'撤销完成：':'完成：')+i.title)}" aria-pressed="${!!i.done}"><span class="chk-box">${icon('check')}</span></button><div class="time-col">${esc(time)}<small>${esc(small)}</small></div><div class="todo-body">${entryButton(i,esc(i.title),'bare todo-title')}<div class="todo-meta">${esc(i.category)} ${sourcePill(i)}</div></div>${late?btn('顺延','defer',i.id,'defer-btn'):''}</div>`;
  }
- $('#todayTodoCount').textContent=done.length+'/'+taskCount;
+ $('#todayTodoCount').textContent=taskCount?done.length+'/'+taskCount:'';
  updateMarkup($('#overdueContainer'),overdue.length?`<div class="overdue-head">${icon('alert')}逾期 ${overdue.length}</div>`+overdue.map(i=>row(i,true)).join(''):'');
  updateMarkup($('#todayTodoList'),open.map(i=>row(i)).join('')+(!overdue.length&&!open.length?empty(done.length?'当天待办已全部完成':'当天暂无待办与日程'):'')+(showCompleted?done.map(i=>row(i)).join(''):'')+(done.length?`<button type="button" class="fold-btn" data-a="completed" aria-expanded="${showCompleted}">${showCompleted?'收起已完成':'已完成 '+done.length+' 项'} ${icon('chd')}</button>`:''));
  $('#boardCourseLabel').textContent=isToday?'今日课程':'当日课程';
  $('#todayCourseSection').hidden=!S.options.homeCourse;
- $('#todayCourseCount').textContent=courses.length;
+ $('#todayCourseCount').textContent=courses.length||'';
  $('#todayHabitSection').hidden=S.options.habits===false;
- $('#habitProgress').textContent=`${checkedCount}/${habits.length}`;
- updateMarkup($('#todayHabitGrid'),habits.map(i=>`<button type="button" class="habit-btn ${checked(i)?'on':''}" data-a="${isToday?'toggle':'detail'}" data-id="${esc(i.id)}" aria-pressed="${checked(i)}"><span class="habit-ring">${icon('check')}</span><b>${esc(i.title)}</b><small>${streak(i,date)+' 天'}</small></button>`).join('')||`<div class="card empty-habit">${empty('还没有习惯记录')}</div>`);
+ $('[data-a=newHabit]').hidden=!isToday;
+ $('#habitProgress').textContent=habits.length?`${checkedCount}/${habits.length}`:'';
+ updateMarkup($('#todayHabitGrid'),habits.map(i=>`<button type="button" class="habit-btn ${checked(i)?'on':''}" data-a="${isToday?'toggle':'detail'}" data-id="${esc(i.id)}" aria-pressed="${checked(i)}"><span class="habit-ring">${icon('check')}</span><b>${esc(i.title)}</b><small>${key>todayKey()?'待打卡':streak(i,date)+' 天'}</small></button>`).join('')||`<div class="card empty-habit">${empty('当天没有打卡安排')}</div>`);
 }
 let selectedWeekday=(day().getDay()+6)%7;
 function openAgenda(date,scheduleId){
@@ -332,7 +349,20 @@ function renderChat(pinToLatest=false){
  main.scrollTop=stick?main.scrollHeight:top;
 }
 
-let aiSearch=false, searchTurn=0;
+let aiSearch=false, searchTurn=0, archiveQuestion='';
+function archiveInput(value){
+ $('#clearQuery').hidden=!value;
+ if(aiSearch){
+   if(value!==archiveQuestion){
+     archiveQuestion=value;searchTurn=0;
+     $('#aiSearchAnswer').hidden=true;
+   }
+   $('#askArchive').disabled=!value.trim()||S.busy||!S.text.active;
+ }else{
+   terms=value;
+   renderArchiveResults(90);
+ }
+}
 function archiveSources(items){
  if(!items.length)return '';
  return '<div class="archive-sources" aria-label="匹配的归档">'+items.map(i=>btn(i.title,'detail',i.id,'tool-chip')).join('')+'</div>';
@@ -372,33 +402,86 @@ function updateMarkup(node,html){
  if(focus?.a)[...node.querySelectorAll('[data-a]')].find(b=>b.dataset.a===focus.a&&b.dataset.id===focus.id)?.focus({preventScroll:true});
  lastMarkup.set(node,html);
 }
-function archiveCard(i){
- const checks=(i.checks||[]).map((c,n)=>`<button type="button" class="checklist-preview-item bare ${c.done?'completed':''}" data-a="subcheck" data-id="${esc(i.id)},${n}" aria-pressed="${!!c.done}"><span class="sub-box">${c.done?icon('check'):''}</span><span>${esc(c.text)}</span></button>`).join('');
+function searchPattern(query){
+ return query?new RegExp('('+query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','iu'):null;
+}
+function markedText(text,pattern){
+ return pattern?String(text??'').split(pattern).map((part,index)=>index%2?`<mark>${esc(part)}</mark>`:esc(part)).join(''):esc(text);
+}
+function archiveCard(i,pattern){
+ const highlight=text=>markedText(text,pattern);
+ const steps=i.kind==='checklist'&&Array.isArray(i.checks)?i.checks:[];
+ const hits=pattern&&steps.some(step=>pattern.test(step?.text||''));
+ const checks=steps.map((step,index)=>{
+   if(!step||hits&&!pattern.test(step.text))return '';
+   return `<button type="button" class="checklist-preview-item bare ${step.done?'completed':''}" data-a="subcheck" data-id="${esc(i.id)},${index}" aria-pressed="${!!step.done}"><span class="sub-box">${step.done?icon('check'):''}</span><span>${highlight(step.text)}</span></button>`;
+ }).join('');
+ const detail=i.detail||'',match=pattern?detail.search(pattern):-1;
+ const start=Math.max(0,match-24),end=start+Math.max(88,terms.trim().length+48);
+ const preview=detail&&(!checks||match>=0)?`<div class="archive-preview">${start?'…':''}${highlight(detail.slice(start,end))}${detail.length>end?'…':''}</div>`:'';
  const kindIcon={task:'check',event:'cal',course:'book',note:'note',idea:'bulb',checklist:'listc',habit:'repeat'}[i.kind]||'note';
  const startOfWeek=day(-((day().getDay()+6)%7)).getTime();
  const group=!i.archivedAt?'旧版记录':i.archivedAt>=day().getTime()?'今天':i.archivedAt>=startOfWeek?'本周':'更早';
- return `<article class="archive-card" data-group="${group}" data-a="detail" data-id="${esc(i.id)}"><span class="kind-tile type-${esc(i.kind)}">${icon(kindIcon)}</span><div class="archive-body">${entryButton(i,esc(i.title),'bare archive-title')}${checks||`<div class="archive-preview">${esc((i.detail||'').slice(0,88))}${(i.detail||'').length>88?'…':''}</div>`}<div class="archive-meta"><span>${esc(kinds[i.kind])} · ${esc(i.category)}</span>${(i.tags||[]).map(t=>btn('#'+t,'tag',t,'tag-pill')).join('')}${sourcePill(i)}<span class="archive-date">${esc(i.archivedAt?stamp(i.archivedAt):timeLabel(i))}</span></div></div></article>`;
+ const tags=(i.tags||[]).map(value=>`<button type="button" class="tag-pill" data-a="tag" data-id="${esc(value)}">#${highlight(value)}</button>`).join('');
+ const allSteps=hits&&steps.some(step=>!pattern.test(step?.text||''))?btn('查看全部 '+steps.length+' 项','detail',i.id,'bare all-steps'):'';
+ const status=allSteps+(i.done?'<span class="archive-done">已完成</span>':'');
+ return `<article class="archive-card" data-group="${group}" data-a="detail" data-id="${esc(i.id)}"><span class="kind-tile type-${esc(i.kind)}">${icon(kindIcon)}</span><div class="archive-body">${entryButton(i,highlight(i.title),'bare archive-title')}${preview}${checks}<div class="archive-meta"><span>${esc(kinds[i.kind])} · ${highlight(i.category)}</span>${status}${tags}${sourcePill(i)}<span class="archive-date">${esc(i.archivedAt?stamp(i.archivedAt):timeLabel(i))}</span></div></div></article>`;
 }
 let pageRequest=0, loadingPage=false, archiveTimer, morePages=false, retainedCount=0, visibleRecords=[];
+function toggleArchiveStep(id,index){
+ const position=visibleRecords.findIndex(item=>item.id===id);
+ const record=visibleRecords[position];
+ if(!record?.checks?.[index])return;
+ const change=api('toggle',{id,step:index,version:record.version,revision:S.itemRevision});
+ if(change.stale){refresh();notify('清单已更改，请核对后再试');return;}
+ const item=change.item;
+ if(!item||change.revision!==S.itemRevision+1||loadingPage||archiveItems!==S.items){refresh();return;}
+ S={...S,itemRevision:change.revision,items:S.items.map(row=>row.id===id?item:row)};
+ archiveItems=S.items;
+ visibleRecords[position]=item;
+ extraItems.set(id,item);
+ const button=$('#results').children[position].querySelector(`[data-a=subcheck][data-id="${id},${index}"]`);
+ const done=!!item.checks[index].done;
+ button.classList.toggle('completed',done);
+ button.setAttribute('aria-pressed',String(done));
+ button.querySelector('.sub-box').innerHTML=done?icon('check'):'';
+}
 function requestArchivePage(id,params){Device.archivePage(id,JSON.stringify(params))}
+function archiveStatus(message=''){
+ const filters=[cat,kinds[type],tag&&'#'+tag].filter(Boolean);
+ const filtered=!!terms.trim()||filters.length>0;
+ $('#archiveSummary').hidden=!message&&!filtered;
+ $('[data-a=resetArchive]').hidden=!filtered;
+ const count=(morePages?'已显示 ':'共 ')+archiveShown+' 条';
+ $('#archiveStatus').textContent=[...filters,message||count].join(' · ');
+}
 function appendArchivePage(){
  if(loadingPage||!morePages)return;
  loadingPage=true;
- requestArchivePage(++pageRequest,{query:aiSearch?'':terms.trim(),category:cat,kind:type,tag,offset:archiveShown,revision:S.itemRevision});
+ moreArchive.disabled=true;
+ moreArchive.textContent='正在加载…';
+ $('#results').setAttribute('aria-busy','true');
+ requestArchivePage(++pageRequest,{query:terms.trim(),category:cat,kind:type,tag,before:visibleRecords[archiveShown-1]?.id,revision:S.itemRevision});
 }
 function archiveResult(request,raw){
  if(request!==pageRequest)return;
  loadingPage=false;
+ moreArchive.disabled=false;
+ $('#results').setAttribute('aria-busy','false');
  const page=JSON.parse(raw);
  if(page.stale){archiveFilterKey='';refresh();return;}
- if(page.error){notify(page.error);moreArchive.hidden=false;return;}
+ moreArchive.dataset.retry=String(!!page.error);
+ moreArchive.textContent=page.error?'重新加载':'查看更多记录';
+ if(page.error){archiveStatus(page.error);moreArchive.hidden=false;return;}
  const results=$('#results'), first=archiveShown===0;
  if(first&&(!retainedCount||!visibleRecords.length)){results.innerHTML='';visibleRecords=[];}
+ const query=terms.trim();
+ const pattern=searchPattern(query);
  let added='';
  for(const [n,item] of page.items.entries()){
    const pos=archiveShown+n,old=visibleRecords[pos];
-   if(!old)added+=archiveCard(item);
-   else if(old.id!==item.id || old.version!==item.version || (item.version==null && JSON.stringify(old)!==JSON.stringify(item)))results.children[pos].outerHTML=archiveCard(item);
+   if(!old)added+=archiveCard(item,pattern);
+   else if(old.id!==item.id || old.version!==item.version || (item.version==null && JSON.stringify(old)!==JSON.stringify(item)))results.children[pos].outerHTML=archiveCard(item,pattern);
    visibleRecords[pos]=item;extraItems.set(item.id,item);
  }
  if(added)results.insertAdjacentHTML('beforeend',added);
@@ -407,14 +490,24 @@ function archiveResult(request,raw){
    while(results.children.length>archiveShown)results.lastElementChild.remove();
    visibleRecords.length=archiveShown;
  }
- if(first&&!archiveShown)results.innerHTML=box(empty((S.totalItems??S.items.length)?'没有符合条件的记录':'暂时没有归档记录'));
+ if(first&&!archiveShown){
+   const hasItems=S.totalItems??S.items.length;
+   results.innerHTML=`<div class="card archive-empty">${icon(hasItems?'search':'archive')}${empty(hasItems?'没有符合条件的记录':'暂时没有归档记录')}${hasItems?'':btn('新建第一条记录','manual')}</div>`;
+ }
  morePages=page.more;moreArchive.hidden=!morePages;
+ archiveStatus();
  if(morePages&&archiveShown<retainedCount)appendArchivePage();
 }
 function renderArchiveResults(delay=0){
- const key=JSON.stringify([cat,type,tag,aiSearch?'':terms.trim(),todayKey()]);
+ const key=JSON.stringify([cat,type,tag,terms.trim(),todayKey()]);
  if(key===archiveFilterKey&&archiveItems===S.items)return;
  retainedCount=key===archiveFilterKey?archiveShown:0;
+ if(key!==archiveFilterKey){
+   for(const item of visibleRecords)if(extraItems.get(item.id)===item)extraItems.delete(item.id);
+   visibleRecords=[];$('#results').replaceChildren();
+   $('#view-archive').scrollTop=0;
+   archiveStatus(terms.trim()?'正在搜索…':'正在加载…');
+ }
  archiveFilterKey=key;archiveItems=S.items;archiveShown=0;loadingPage=false;morePages=true;
  ++pageRequest;clearTimeout(archiveTimer);moreArchive.hidden=true;
  archiveTimer=null;
@@ -422,32 +515,45 @@ function renderArchiveResults(delay=0){
 }
 let observingArchive=false;
 const archiveObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{
-   if(tab==='archive'&&!moreArchive.hidden&&entries.some(entry=>entry.isIntersecting))appendArchivePage();
+   if(tab==='archive'&&!aiSearch&&!moreArchive.hidden&&moreArchive.dataset.retry!=='true'&&entries.some(entry=>entry.isIntersecting))appendArchivePage();
  },{root:$('#view-archive'),rootMargin:'320px 0px'}):null;
 function renderArchive(){
- const input=$('#search');if(input.value!==terms)input.value=terms;
- $('#clearQuery').hidden=!terms;
+ const input=$('#search'),query=aiSearch?archiveQuestion:terms;
+ if(input.value!==query)input.value=query;
+ input.placeholder=aiSearch?'想查归档里的什么？':'搜索标题、正文、标签或清单子项';
+ input.setAttribute('aria-label',aiSearch?'向 AI 提问':'搜索归档');
+ input.setAttribute('enterkeyhint',aiSearch?'send':'search');
+ $('#queryIcon').setAttribute('href',aiSearch?'#i-spark':'#i-search');
+ $('#clearQuery').hidden=!query;
+ $('#clearQuery').setAttribute('aria-label',aiSearch?'清空问题':'清空搜索');
+ $('#askArchive').hidden=!aiSearch;
+ $('#askArchive').disabled=!query.trim()||S.busy||!S.text.active;
+ $('#archiveAI').hidden=!aiSearch;
+ $('#archiveLocal').hidden=aiSearch;
  $('#searchMode').classList.toggle('active',!aiSearch);
  $('#searchMode').setAttribute('aria-pressed',String(!aiSearch));
  $('#aiSearchToggle').setAttribute('aria-pressed',String(aiSearch));
+ $('#aiSearchToggle').classList.toggle('active',aiSearch);
+ if(aiSearch){
+   $('#archiveAI [data-a=profile]').hidden=S.text.active;
+   const answer=$('#aiSearchAnswer');
+   const sent=S.messages.find(message=>message.id===searchTurn);
+   const result=sent&&S.messages.find(message=>message.archive_turn===searchTurn);
+   answer.hidden=!sent;
+   if(sent){
+     const sources=result?S.links.filter(link=>link.message_id===result.id).map(link=>byId(link.item_id)).filter(Boolean):[];
+     const body=result?.body||(sent.state==='pending'?(S.stage||'正在检索归档…'):sent.state);
+     updateMarkup(answer,esc(body)+archiveSources(sources));
+   }
+   return;
+ }
  const filter=$('.filter-button');
  const filters=[kinds[type],tag&&'#'+tag].filter(Boolean).join(' · ');
  filter.classList.toggle('active',!!filters);
  filter.setAttribute('aria-label',filters?'筛选，'+filters:'筛选');
  filter.lastChild.textContent=filters?'筛选 · '+[type,tag].filter(Boolean).length:'筛选';
- input.placeholder=aiSearch?'输入问题，按回车问 AI…':'搜索标题、正文或标签...';
- $('#aiSearchToggle').classList.toggle('active',aiSearch);
-
- updateMarkup($('#categoryChips'),[['','全部'],...categories().filter(c=>!(S.options.hiddenArchiveChips||[]).includes(c)).map(c=>[c,c])].map(([v,label])=>btn(label,'cat',v,'cat-chip'+(cat===v?' active':''))).join(''));
- const answer=$('#aiSearchAnswer');
- const pos=S.messages.findIndex(m=>m.id===searchTurn);
- const result=pos>=0?S.messages.find(m=>m.archive_turn===searchTurn):null;
- answer.hidden=!aiSearch||pos<0;
- if(!answer.hidden){
-   const sources=result?S.links.filter(l=>l.message_id===result.id).map(l=>byId(l.item_id)).filter(Boolean):[];
-   const body=result?.body||(S.messages[pos].state==='pending'?(S.stage||'正在检索归档…'):S.messages[pos].state);
-   updateMarkup(answer,esc(body)+archiveSources(sources));
- }
+ const visibleCategories=categories().filter(name=>!(S.options.hiddenArchiveChips||[]).includes(name));
+ updateMarkup($('#categoryChips'),['',...visibleCategories].map(name=>`<button type="button" class="cat-chip${cat===name?' active':''}" data-a="cat" data-id="${esc(name)}" aria-pressed="${cat===name}">${esc(name||'全部')}</button>`).join(''));
  renderArchiveResults();
 }
 function draw(pinChat=false){

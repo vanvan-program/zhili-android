@@ -51,7 +51,7 @@ function extras(i,kind){
  if(kind==='checklist')return checklistFields(i)+deadline+reminder;
  return reminder;
 }
-function editor(i,draft=0){
+function editor(i,draft=0,previouslyChanged=false){
  const form=field('标题',input('title',i.title,'text','required maxlength="240"'))+group(field('类型',select('kind',kinds,i.kind)),field('分类',input('category',i.category||'生活','text','list="categories" required maxlength="32"')))+`<datalist id="categories">${categories().map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist>`+
  field('正文 / Markdown',area('detail',i.detail||''))+field('标签（空格或逗号分隔）',input('tags',(i.tags||[]).map(t=>'#'+t).join(' ')))+field('地点',input('location',i.location||''))+`<div id="extras">${extras(i,i.kind)}</div>`;
  modal(draft?'微调整理卡':i.id?'编辑记录':'新建记录',form,saveButton(draft?'保存微调':'保存记录'),f=>{
@@ -90,6 +90,7 @@ function editor(i,draft=0){
      controls.planDate.value='';
    }
  });
+ watchRecordEditor(previouslyChanged);
 }
 function detail(id){
  const record=byId(id);if(!record)throw Error("找不到这条记录");
@@ -97,22 +98,27 @@ function detail(id){
  const extra=(["task","event","checklist","habit"].includes(record.kind)?btn(record.kind==="habit"?"切换今日打卡":record.done?"标为未完成":"标为已完成","toggleDetail",record.id,"secondary"):"")+btn("更多字段","edit",record.id,"secondary")+btn("删除记录","delete",record.id,"danger");
  const opts=Object.fromEntries(categories().map(c=>[c,c]));
  const form=field("标题",input("title",record.title,"text",'required maxlength="240"'))+field("分类",select("category",opts,record.category))+field("Markdown 正文 / 备注",area("detail",record.detail||""));
- const checks=(record.checks||[]).map((c,n)=>checkline("check-"+n,c.text,c.done)).join("");
+ const checks=record.kind==='checklist'?(record.checks||[]).map((c,n)=>checkline("check-"+n,c.text,c.done)).join(""):'';
  const original=record.source&&(S.messages.find(m=>m.id===record.source)||api('messageSource',{id:record.source}));
  const sourceName=original?'来自 AI 对话 · '+stamp(original.at):'手动创建';
  const footer=(record.source?btn("💬 查看原对话","source",record.source,"source-pill"):"");
  const timing=itemTimes(record).map(([label,value])=>`<div class="form-group"><span class="form-label">${esc(label)}</span>${esc(value)}</div>`).join('');
- modal("编辑记录（支持 Markdown）",form+checks+timing+checkline('hiddenFromAgenda','从周行程和单日隐藏这条记录',!!record.hiddenFromAgenda)+(record.kind==='habit'?btn('编辑频率与坚持天数','edit',record.id,'secondary'):'')+`<div class="detail-tools"><span>来源锚点：${esc(sourceName)}</span><details><summary>更多操作</summary>${extra}${record.kind==="event"&&moment(record)?btn("添加到系统日历","calendar",record.id) :""}<div class="detail"></div></details></div>`,saveButton("保存修改"),f=>{
- const item={...record,title:f.get("title").trim(),category:f.get("category"),detail:f.get("detail")};
- if(f.has('hiddenFromAgenda'))item.hiddenFromAgenda=true;else delete item.hiddenFromAgenda;
- if(record.checks)item.checks=record.checks.map((c,n)=>({...c,done:f.has("check-"+n)}));
- mutate("edit",{item},"已保存修改");closeSheet();
+ function read(values=new FormData($('#sheetForm'))){
+   const item={...record,title:values.get('title'),category:values.get('category'),detail:values.get('detail')};
+   if(values.has('hiddenFromAgenda'))item.hiddenFromAgenda=true;else delete item.hiddenFromAgenda;
+   if(checks)item.checks=record.checks.map((step,index)=>({...step,done:values.has('check-'+index)}));
+   return item;
+ }
+ modal("编辑记录（支持 Markdown）",form+checks+timing+checkline('hiddenFromAgenda','从周行程和单日隐藏这条记录',!!record.hiddenFromAgenda)+(record.kind==='habit'?btn('编辑频率与坚持天数','edit',record.id,'secondary'):'')+`<div class="detail-tools"><span>来源锚点：${esc(sourceName)}</span><details><summary>更多操作</summary>${extra}${record.kind==="event"&&moment(record)?btn("添加到系统日历","calendar",record.id) :""}<div class="detail"></div></details></div>`,saveButton("保存修改"),values=>{
+   const item=read(values);
+   item.title=item.title.trim();
+   mutate("edit",{item},"已保存修改");closeSheet();
  });
+ watchRecordEditor(false,read);
  const more=sheet.querySelector('.detail-tools details');
- more.addEventListener('toggle',function renderPreview(){
-   if(!more.open)return;
-   more.querySelector('.detail').innerHTML=markdownDocument(record.detail);
-   more.removeEventListener('toggle',renderPreview);
+ more.addEventListener('toggle',()=>{
+   if(!more.open||!more.isConnected)return;
+   more.querySelector('.detail').innerHTML=markdownDocument($('#sheetForm').elements.detail.value);
  });
  if(footer)$(".detail-tools").insertAdjacentHTML("afterbegin",footer);
 }
@@ -264,7 +270,10 @@ function reviewPanel(){
 }
 function formAction(a,id){
  switch(a){
- case 'edit':editor(byId(id));break;
+ case 'edit':
+   if(recordEditor?.read)editor(recordEditor.read(),0,recordEditor.changed());
+   else editor(byId(id));
+   break;
  case 'delete':{const i=byId(id);modal('删除记录',`<p>删除「${esc(i.title)}」并取消它的提醒？</p>`,btn('取消','close','','secondary')+saveButton('确认删除'),()=>{mutate('remove',{id:Number(id)},'已删除');closeSheet()});break}
  case 'profile':profile(id);break;
  case 'reviewMode':modal('整理卡片展示',field('展示方式',select('reviewMode',{live:'回复下方显示',batch:'整理后打开批量确认'},S.options.reviewMode||'live')),saveButton('保存'),f=>{prefs({reviewMode:f.get('reviewMode')});closeSheet()});break;

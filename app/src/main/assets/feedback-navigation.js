@@ -50,12 +50,8 @@ function shiftAgenda(direction){
    const index=selectedWeekday+direction;
    selectedWeekday=(index+7)%7;weekOffset+=Math.floor(index/7);
  }else if(calendarMode==='tasks'){
-   if(taskRangeMode==='custom'){
-     const {start,end}=customTaskRange;
-     const length=(Date.parse(end+'T00:00Z')-Date.parse(start+'T00:00Z'))/86400000+1;
-     customTaskRange={start:ymd(movedDate(new Date(start+'T00:00'),length*direction)),end:ymd(movedDate(new Date(end+'T00:00'),length*direction))};
-   }else taskRangeOffset+=direction;
-   rangeTaskLimit=rangeTaskPage;
+   shiftTaskRange(direction);
+   return;
  }else weekOffset+=direction;
  renderCalendar();
 }
@@ -64,6 +60,7 @@ function swipeArea(target){
  if(target.closest('#bottomNav'))return 'navigation';
  const page=target.closest('#view-today,#view-course');
  if(!page)return null;
+ if(target.closest('#agendaTasksPane')&&taskRangeMode==='undated')return null;
  for(let node=target;node&&node!==page;node=node.parentElement){
    if(node.scrollWidth>node.clientWidth+2&&/auto|scroll/.test(getComputedStyle(node).overflowX))return null;
  }

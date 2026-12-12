@@ -122,7 +122,7 @@ final class JournalTransfer {
             if(!Organizer.KINDS.contains(v.getAsString("kind")))throw new IOException("无效的归档类型");
             v.put("deadline_local",Ledger.plannedTime(v.getAsString("kind"),metadata));
             Ledger.indexAgenda(v,v.getAsString("kind"),metadata);
-            ArchivePage.index(v,v.getAsString("title"),v.getAsString("detail"),v.getAsString("category"),metadata);
+            ArchivePage.index(v,v.getAsString("kind"),v.getAsString("title"),v.getAsString("detail"),v.getAsString("category"),metadata);
         }else if(table.equals("draft"))Organizer.item(new JSONObject(v.getAsString("payload")));
         else if(table.equals("attachment"))v.put("uri",portableUri(v.getAsString("uri")));
         db.insertOrThrow(table,null,v);

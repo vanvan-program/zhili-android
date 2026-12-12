@@ -11,12 +11,14 @@ import java.nio.charset.StandardCharsets;
 public final class ImprovementAudit implements AutoCloseable {
     private final Shiyu app;
     private final ProfileFixture provider;
+    private final Ledger.Composer originalComposer;
     private final long original,older,active;
     private Uri document;
     public final String token,fileName;
     public long success,failed,current,oldCard,newCard;
     public ImprovementAudit(Activity home)throws Exception{
         app=(Shiyu)home.getApplication();
+        originalComposer=app.db.composer();
         provider=new ProfileFixture(app,false);
         original=app.db.currentSession();older=original+1;active=older+1;
         token="全文验收"+System.nanoTime();
@@ -26,6 +28,11 @@ public final class ImprovementAudit implements AutoCloseable {
         provider.seedArchive();
         app.keys.save(provider.base()+"/v1","fixture-text","fixture-t",true);
         app.org.sql().execSQL("UPDATE chat_state SET active=?",new Object[]{active});
+        String phrase="历史搜索".repeat(40);
+        long message=app.db.message(older,"user","前文".repeat(40)+phrase+"后文","ok");
+        var match=app.org.searchMessages(phrase,Long.MAX_VALUE,null).getJSONObject(0);
+        if(match.getLong("id")!=message||!match.getString("excerpt").contains(phrase))
+            throw new AssertionError("truncated 160 character match");
         success=app.db.message(older,"user",token+"旧附件","ok");
         long reply=app.db.message(older,"assistant","答复"+token,"ok");
         oldCard=propose(success,reply,"旧会话卡");
@@ -59,6 +66,12 @@ public final class ImprovementAudit implements AutoCloseable {
     private long number(String q,long id){return DatabaseUtils.longForQuery(app.org.sql(),q,new String[]{""+id});}
     private long replies(){return number("SELECT count(*) FROM msg WHERE session_id=?",older);}
     private long baseline;
+    public void verifyComposer(){
+        Ledger.Composer composer=app.db.composer();
+        if(!composer.body().equals("未发送草稿验收")||!composer.uri().equals("https://pending.invalid/draft")||
+                number("SELECT count(*) FROM attachment JOIN msg ON msg.id=attachment.message WHERE session_id=?",active)!=0)
+            throw new AssertionError("batch consumed pending text or attachment");
+    }
     public void beforePicker(){baseline=replies();}
     public void verifyFile(long id,boolean linked,boolean retry)throws Exception{
         String uri=app.org.rows("SELECT uri FROM attachment WHERE message=?",""+id).getJSONObject(0).getString("uri");
@@ -72,6 +85,8 @@ public final class ImprovementAudit implements AutoCloseable {
         try{
             app.db.deleteSession(older);app.db.deleteSession(active);
         }finally{
+            app.db.setComposerText(originalComposer.body(),originalComposer.target());
+            app.db.setComposerFile(originalComposer.uri(),originalComposer.mime(),originalComposer.name());
             provider.close();
             app.org.sql().execSQL("UPDATE chat_state SET active=?",new Object[]{original});
             if(document!=null)app.getContentResolver().delete(document,null,null);
